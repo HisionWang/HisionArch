@@ -51,18 +51,29 @@ UART 不在 `board.txt` 中，因此仍由原理图确认其方向和引脚。
 
 ## 构建
 
-在仓库根目录加载 Vivado 2023.2 环境后执行：
+在仓库根目录加载 Vivado 2023.2 环境后，按行执行独立命令：
 
 ```bash
-make fpga-check TARGET=fpga/targets/xc7k325t-v2.1/target.tcl
-make soc-app
-make fpga-bitstream TARGET=fpga/targets/xc7k325t-v2.1/target.tcl JOBS=8
+make deps
+make soc-config
+make soc-rtl
+make fpga-check
+make fpga-project
 ```
 
-只创建工程或只做综合时，将最后一条的目标换成 `fpga-project` 或 `fpga-synth`。
-这些入口均创建新工程；它们不是依次执行的增量阶段。若
-`build/fpga/xc7k325t-v2.1/hision_soc.xpr` 已存在，先保留所需结果并移走生成目录再重建。
-构建输出位于 `build/fpga/xc7k325t-v2.1/`。
+默认 `TARGET` 已是本板。`fpga-project` 只使用已有配置和 RTL 创建
+`build/fpga/xc7k325t-v2.1/hision_soc.xpr`；它不运行 sbt，不生成 CPU RTL。
+已有工程时直接打开，不重复创建。后续可用 GUI，或关闭 GUI 后依次运行：
+
+```bash
+make fpga-synth JOBS=8
+make fpga-impl JOBS=8
+make fpga-bitstream
+```
+
+这三个命令使用同一工程，分别综合、布局布线、写位流；缺少前序结果时直接报错，
+不会自动补做。仅软件有改动时，单独执行 `make soc-app` 编译 BIN；硬件无需重建。
+首次上板同样需单独执行 `make soc-app` 准备程序。
 
 配置检查包括：`board.txt` 与 XDC 的 37 个外部端口、DDR 的 115 个唯一引脚、
 引脚不重叠、四片 x16 容量计算、MIG/AXI 位宽和时钟配置。
@@ -104,8 +115,8 @@ CPU、AXI 和 JTAG 通路。此时必须按 KEY1 进行板级复位，等待重�
 
 2026-12-11 完成以下检查：
 
-- `make fpga-test`：引脚/MIG 配置一致性、JTAG DDR 地址混叠及数据通道故障模型、
-  DDR 校准保护 Verilator 仿真通过；`make soc-app` 成功。
+- 引脚/MIG 配置一致性、JTAG DDR 地址混叠及数据通道故障模型、DDR 校准保护
+  Verilator 仿真通过；`make soc-app` 成功。现分别使用 `fpga-check` 和 `fpga-test` 执行检查。
 - 本机只有 Vivado **2024.2**，用它辅助完成了整个 SoC 的 `validate_bd_design`、
   `generate_target all`、顶层 wrapper 生成，18 个 IP 均为 up-to-date。
 - 生成结果确认 CPU/JTAG 均映射完整 2 GiB，MIG/CDC 使用 5 位 ID，四个复位模块极性

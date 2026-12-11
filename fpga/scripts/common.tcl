@@ -23,7 +23,7 @@ proc ::hision::validate {cfg} {
     if {![regexp {^[a-zA-Z0-9][a-zA-Z0-9_.-]*$} [dict get $cfg name]]} { error "Use a target name starting with a letter/digit, followed by letters, digits, dots, underscores or hyphens" }
     foreach key {axi_clock_hz ddr_bytes led_width uart_baud} {
         set value [dict get $cfg $key]
-        if {![string is entier -strict $value] || $value <= 0} { error "$key must be a positive integer (hex accepted)" }
+        if {![string is wideinteger -strict $value] || $value <= 0} { error "$key must be a positive integer (hex accepted)" }
     }
     set bytes [dict get $cfg ddr_bytes]
     if {$bytes < 4096 || $bytes > 0x80000000 || ($bytes & ($bytes-1)) != 0} {
@@ -49,9 +49,32 @@ proc ::hision::validate {cfg} {
 }
 proc ::hision::load_map {} {
     set out [file join [root] build soc]
-    exec python3 [file join [root] scripts soc-config.py] --out $out
+    # Consumers never regenerate shared inputs. Keep all three representations
+    # consistent with base.json before using any of them.
+    if {[catch {exec python3 [file join [root] scripts soc-config.py] --out $out --check} result]} {
+        error "SoC address definitions are missing or stale; run make soc-config first.\n$result"
+    }
     source [file join $out soc-map.tcl]
     return $::hision_map
+}
+proc ::hision::project_signature {cfg map} {
+    # BD configuration and its generating scripts are not tracked by Vivado's
+    # NEEDS_REFRESH. RTL/XDC edits remain ordinary incremental Vivado inputs;
+    # only changes to the imported RTL file set require project recreation.
+    set inputs [list [dict get $cfg target_file] \
+        [target_path $cfg [dict get $cfg memory_provider_tcl]]]
+    foreach script {build_bd.tcl cpu_memories.tcl memory_mig7.tcl} {
+        lappend inputs [file join [root] fpga scripts $script]
+    }
+    if {[dict exists $cfg mig_prj] && [dict get $cfg mig_prj] ne {}} {
+        lappend inputs [target_path $cfg [dict get $cfg mig_prj]]
+    }
+    lappend inputs {*}[glob -nocomplain -directory [dict get $cfg target_dir] *.tcl *.prj]
+    set sources [lsort [concat \
+        [glob -nocomplain -directory [file join [root] build rtl soc] *.v] \
+        [glob -nocomplain -directory [file join [root] hardware soc rtl] *.sv]]]
+    return [exec python3 [file join [root] scripts fingerprint.py] \
+        --value $cfg --value $map --value $sources {*}[lsort -unique $inputs]]
 }
 proc ::hision::ip {name instance} {
     # Resolve the IP present in this target's explicitly pinned Vivado release.

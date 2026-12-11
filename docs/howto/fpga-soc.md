@@ -1,20 +1,26 @@
 # 构建和启动 FPGA SoC
 
-先阅读 [CPU SoC 架构](../architecture/cpu-soc.md)。默认板卡为
+具体操作先看 [完整启动流程](../../fpga/STARTUP.md)，结构见
+[CPU SoC 架构](../architecture/cpu-soc.md)。默认板卡为
 [XC7K325T V2.1](../../fpga/targets/xc7k325t-v2.1/README.md)，使用 Vivado 2023.2 和全部 2 GiB DDR。
 `template` 仍是其他板卡的待填写模板；显式选择它时会报缺项。
 
 ## 先构建板卡无关部分
 
 ```bash
+make deps
+make soc-config
 make soc-rtl
 make soc-app
 make fpga-check
+make fpga-test
 ```
 
-前两个命令分别生成 `build/rtl/soc/` 和 `software/apps/soc_demo/build/soc_demo.bin`。
-第三个命令核对配置、引脚和 MIG 输入；它不依赖 Vivado。`make fpga-test` 还验证 JTAG DDR
-检查脚本对地址混叠和数据通道故障的检测能力，并运行 DDR 校准丢失保护的 Verilator 仿真。
+每条命令只负责一个阶段，不会调用其他 Make 目标：`deps` 准备 CPU 子模块；`soc-config`
+生成共享地址定义；`soc-rtl` 生成 `build/rtl/soc/`；`soc-app` 编译
+`software/apps/soc_demo/build/soc_demo.bin`。后两者读取已有配置，不代为生成配置。
+`fpga-check` 核对板级配置、引脚和 MIG 输入；`fpga-test` 单独测试工作流边界、JTAG DDR
+算法及 DDR 校准丢失保护逻辑，不调用 `fpga-check`。这些步骤均不需要 Vivado。
 
 `soc_demo` 是单独的真实 UART/LED 应用，`hello`、`coremark` 使用仿真运行库。
 `soc_demo` 的链接地址来自 SoC map，另预留 16 KiB 软件栈；这不是物理 DDR 容量配置。
@@ -78,27 +84,31 @@ AXI 接口必须支持 AXI4、窄事务和 CPU 的 64 字节 INCR burst。
 
 ## Tcl 创建、综合和实现
 
-先加载相应 Vivado 的环境，再在仓库根运行：
+准备好上面的配置和 RTL 后，加载相应 Vivado 环境，在仓库根目录逐条运行：
 
 ```bash
-make fpga-check TARGET=fpga/targets/<board>/target.tcl
 make fpga-project TARGET=fpga/targets/<board>/target.tcl
-# 或从全新生成目录直接完成综合/bitstream：
-make fpga-synth TARGET=fpga/targets/<board>/target.tcl
-make fpga-bitstream TARGET=fpga/targets/<board>/target.tcl JOBS=8
+make fpga-synth TARGET=fpga/targets/<board>/target.tcl JOBS=8
+make fpga-impl TARGET=fpga/targets/<board>/target.tcl JOBS=8
+make fpga-bitstream TARGET=fpga/targets/<board>/target.tcl
 ```
 
-三个 Vivado 入口都从源码创建**新工程**，不是在上一次生成的工程上增量执行。
-已存在 `build/fpga/<name>/hision_soc.xpr` 时会停止，避免隐式覆盖；重建前移走或删除
-对应生成目录。GUI 查看允许，但需要保留的修改必须回写 Tcl/配置/XDC。
+四个命令分别是创建工程、综合、布局布线、写 bitstream，互不包含。缺少或过期的前序
+产物会触发错误并提示补做步骤，不会自动代跑。`JOBS` 仅用于综合/实现的并行 runs。
+不要用 `make -j` 并发执行有产物依赖的阶段。
 
-流程自动加入 CPU RTL、生成 CPU BRAM 适配、实例化 IP、连接总线/时钟/复位、分配地址、
-校验 Block Design，再生成 wrapper 和工程。IP 的具体 VLNV 来自目标固定版本的工具，
-记录在 `build-manifest.txt`；不提交 GUI 生成的 `.xpr`、`.bd`、`.xci` 或 bitstream。
+只有 `fpga-project` 创建新工程：它使用已有 CPU RTL/地址定义，生成 CPU BRAM 适配，
+实例化 IP、连接总线/时钟/复位、分配地址、校验 BD，再生成 wrapper 和 `.xpr`。
+已有 `build/fpga/<name>/hision_soc.xpr` 时拒绝覆盖。它不调用 sbt，不生成 CPU RTL。
+IP 的具体 VLNV 来自目标固定版本的工具，记录在 `build-manifest.txt`。
 
-bitstream 流程输出 `timing.rpt`、`utilization.rpt`、`drc.rpt`，检查最差 setup/hold
-slack 后调用 `write_bitstream`，保留 Vivado 的默认 DRC。约束完整性、时序覆盖、DDR
-校准和功能仍需要板卡验证；脚本成功不能替代这些工作。
+其余三个命令都打开这个已有工程。创建后也可以直接打开 `.xpr`，用 GUI 控制后续
+阶段；需要保留的 GUI 修改应回写 Tcl/配置/XDC。不要让 GUI 和批处理同时修改工程。
+
+`fpga-impl` 输出 `timing.rpt`、`utilization.rpt`、`drc.rpt` 并检查最差 setup/hold slack；
+`fpga-bitstream` 重新检查已有实现结果的时序，再通过 `write_bitstream` 写出
+`build/fpga/<name>/hision_soc.bit`，保留 Vivado 默认 DRC。约束覆盖、DDR 校准和功能
+仍需要实际验证；脚本成功不能替代板卡验证。不提交生成的工程、IP 或位流文件。
 
 ## 配置 FPGA 和 JTAG 下载
 

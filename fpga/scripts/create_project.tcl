@@ -1,12 +1,8 @@
 source [file join [file dirname [info script]] common.tcl]
 source [file join [file dirname [info script]] cpu_memories.tcl]
 source [file join [file dirname [info script]] build_bd.tcl]
-if {$argc < 1 || $argc > 3} { error "Usage: create_project.tcl target.tcl ?project|synth|bitstream? ?jobs?" }
+if {$argc != 1} { error "Usage: create_project.tcl target.tcl (create only)" }
 set cfg [hision::validate [hision::load_target [lindex $argv 0]]]
-set action [expr {$argc >= 2 ? [lindex $argv 1] : "project"}]
-set jobs [expr {$argc >= 3 ? [lindex $argv 2] : 4}]
-if {$action ni {project synth bitstream}} { error "Unknown action $action" }
-if {![string is integer -strict $jobs] || $jobs < 1} { error "jobs must be positive" }
 if {[version -short] ne [dict get $cfg vivado_version]} {
     error "Target pins Vivado [dict get $cfg vivado_version]; current tool is [version -short]"
 }
@@ -14,9 +10,10 @@ set root [hision::root]
 set rtl [file join $root build rtl soc]
 if {![file isfile [file join $rtl core_top.v]]} { error "Run make soc-rtl first" }
 set map [hision::load_map]
+set signature [hision::project_signature $cfg $map]
 set dir [file join $root build fpga [dict get $cfg name]]
 if {[file exists [file join $dir hision_soc.xpr]]} {
-    error "Generated project already exists: $dir. Remove that generated directory before recreating it."
+    error "Generated project already exists: $dir. Open it in Vivado or run make fpga-synth. To recreate it, first back up and move the generated directory."
 }
 file mkdir $dir
 create_project hision_soc $dir -part [dict get $cfg part]
@@ -43,25 +40,9 @@ puts $stream "CPU revision: [exec git -C [file join $root hardware cpu miniXiang
 puts $stream "CPU memories: $memories"
 foreach cell [get_bd_cells -hier -filter {TYPE == ip}] { puts $stream "$cell [get_property VLNV $cell]" }
 close $stream
+set stream [open [file join $dir project-inputs.sha256] w]
+puts $stream $signature
+close $stream
 puts "Created [file join $dir hision_soc.xpr]"
-if {$action eq "project"} { close_project; exit }
-launch_runs synth_1 -jobs $jobs
-wait_on_run synth_1
-if {[get_property PROGRESS [get_runs synth_1]] ne "100%"} { error "Synthesis failed; inspect synth_1 logs" }
-if {$action eq "synth"} { close_project; exit }
-launch_runs impl_1 -to_step route_design -jobs $jobs
-wait_on_run impl_1
-if {[get_property PROGRESS [get_runs impl_1]] ne "100%"} { error "Implementation failed; inspect impl_1 logs" }
-open_run impl_1
-report_timing_summary -file [file join $dir timing.rpt]
-report_utilization -file [file join $dir utilization.rpt]
-report_drc -file [file join $dir drc.rpt]
-foreach delay {max min} {
-    set path [get_timing_paths -delay_type $delay -max_paths 1]
-    if {![llength $path] || [get_property SLACK $path] < 0} {
-        error "Timing is missing or failed ($delay); inspect timing.rpt before producing a bitstream"
-    }
-}
-write_bitstream [file join $dir hision_soc.bit]
 close_project
-puts "Bitstream: [file join $dir hision_soc.bit]"
+exit

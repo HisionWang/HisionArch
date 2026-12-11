@@ -1,181 +1,135 @@
 # XC7K325T V2.1：从创建工程到启动 miniXS
 
-本文面向“先用脚本创建工程，再用 Vivado 图形界面控制综合、实现和下载”的使用方式。
-默认板卡为 XC7K325T V2.1，工具版本固定为 **Vivado 2023.2**。
+默认板卡为 XC7K325T V2.1，工具版本为 **Vivado 2023.2**。
+所有 Make 命令各做一个阶段，互不代跑；前一步的文件缺失或过期时，按报错提示补做该步骤。
 
-板级配置见 [板卡 README](targets/xc7k325t-v2.1/README.md)，系统结构见
-[CPU SoC 架构](../docs/architecture/cpu-soc.md)。
+## 1. 生成 RTL、创建工程，然后打开 GUI
 
-截至 2026-12-11，配置检查、脚本测试和 DDR 校准保护仿真通过；用本机的 Vivado
-2024.2 辅助完成了完整 BD/IP 生成。辅助综合在开始前因缺少 `Synthesis` / `xc7k325t`
-许可证失败。目前没有指定 2023.2 的综合、实现、bitstream 或实板运行结果。
-下文的“预期结果”是操作时的验收依据，不是已取得的实板结果。
-
-## 1. 只想创建工程，执行这些操作
-
-以下命令输入 **Linux 终端**，每条单独一行，末尾不用加反斜杠 `\`。
-将 `settings64.sh` 路径替换为自己的实际安装路径；当前机器没有找到 2023.2 安装目录。
+在 **Linux 终端**中按行执行。所有 `make` 都在仓库根目录运行；将 Vivado 路径替换成实际路径。
 
 ```bash
 cd /nfs/home/wanghao/myWork/HisionArch
 source /实际安装路径/Vivado/2023.2/settings64.sh
-vivado -version
-make fpga-project
-```
-
-确认 `vivado -version` 显示 `2023.2`。创建成功后，在同一终端打开 GUI：
-
-```bash
+make deps           # 准备并核对 CPU 子模块；已准备好可跳过
+make soc-config     # 只生成硬件、软件和 Tcl 共用的地址定义
+make soc-rtl        # 只生成 miniXS Verilog；sbt 在这一步运行
+make fpga-project   # 只创建 Vivado 工程，读取前两步的产物
 vivado -mode gui /nfs/home/wanghao/myWork/HisionArch/build/fpga/xc7k325t-v2.1/hision_soc.xpr
 ```
 
-也可以启动 Vivado 2023.2，在首页选择 **Open Project**，打开这个 `.xpr`。
-无需先用 **Create Project** 向导新建空工程，也无需手工添加 CPU、MIG 和 XDC。
+**`make fpga-project` 不调用 sbt，也不生成 CPU RTL。** 已有有效配置和 RTL 时，可以只执行
+这一条创建命令。创建后，在 GUI 依次操作 **Run Synthesis → Run Implementation →
+Generate Bitstream**，具体检查项见第 6 节。也可以用 GUI 的 **Open Project** 打开同一 `.xpr`。
 
-`make fpga-project` 创建工程和 IP 输出文件后就退出，不执行综合、布局布线或配置实板。
-只查看工程、连接图和源文件时，到这里即可。后续 GUI 操作见第 6 节。
+仅 `fpga-project` 要求尚未创建该工程；已有工程时直接打开它。软件编译、离线测试、
+硬件下载各自独立，查看工程时不必执行。命令逐行执行，不要用 `make -j` 同时启动相邻阶段。
 
-## 2. 命令在哪里执行，文件在哪里生成
+## 2. 每个命令负责什么
 
-本文以现有仓库位置为例：
+| 命令 | 只负责的工作 | 需要提前准备 |
+| --- | --- | --- |
+| `make deps` | 准备并核对固定版本的 CPU 子模块 | Git、可用的依赖来源 |
+| `make soc-config` | 从 `hardware/soc/config/base.json` 生成地址定义 | Python 3 |
+| `make soc-rtl` | 生成或按源码指纹复用 `build/rtl/soc/` 的 CPU RTL | 已准备的 CPU 子模块、SoC 配置、JDK/sbt |
+| `make fpga-check` | 核对板卡参数、XDC、DDR 引脚和 MIG 配置 | Python 3、Tclsh |
+| `make fpga-test` | 离线测试工作流边界、JTAG DDR 算法、DDR 校准保护模块 | Python 3、Tclsh、Verilator、C++ 工具链 |
+| `make fpga-project` | 创建 BD、IP、wrapper 和 `.xpr` | 已生成的 SoC 配置与 RTL、Vivado 2023.2 |
+| `make fpga-synth JOBS=8` | 在已有工程中运行综合 | 已有 `.xpr`、有效器件许可 |
+| `make fpga-impl JOBS=8` | 在已有工程中布局布线，输出报告并检查时序 | 成功且未过期的综合结果 |
+| `make fpga-bitstream` | 检查已有实现结果的时序并写出 `.bit` | 成功且未过期的布局布线结果 |
+| `make soc-app` | 编译 UART 回显、LED 心跳程序，生成 BIN/ELF 等 | 已生成的 SoC 配置、RISC-V 工具链 |
 
-```text
-/nfs/home/wanghao/myWork/HisionArch
-```
+命令是平级入口，产物有先后依赖。例如 `fpga-impl` 需要综合结果，但不会替你执行
+`fpga-synth`；`fpga-bitstream` 也不会重新建工程、综合或布局布线。`fpga-test` 不调用
+`fpga-check`，需要两类检查时分别执行。输入有效性检查仍会在使用文件前进行。
 
-所有 `make ...` 都在这个**仓库根目录**执行，不能直接在 `fpga/` 中执行。
-`fpga/` 保存构建脚本和配置，Vivado 工程自动生成在根目录的 `build/` 中。
-如果仓库放在另一台机器上，请将本文命令中的仓库绝对路径一起替换。
+`JOBS=8` 只用于综合/实现的 Vivado 并行运行任务上限，不是硬件 CPU 核数。
+创建工程和写 bitstream 不使用此参数，GUI 中的运行并行数在启动 run 的对话框里选择。
+以上命令均不会配置实板，软件也不会自动嵌入 bitstream。
+
+## 3. 文件在哪里
+
+`fpga/` 保存脚本与配置，生成文件放在仓库根 `build/` 中：
 
 | 路径（相对仓库根目录） | 用途 |
 | --- | --- |
-| `fpga/targets/xc7k325t-v2.1/` | 板卡参数、非 DDR 引脚约束、MIG 配置、时钟复位适配 |
-| `fpga/scripts/` | 创建工程、连接 BD、配置 FPGA、JTAG 下载启动的 Tcl 脚本 |
-| `build/rtl/soc/` | 为当前 SoC 生成的 miniXS RTL，复位地址为 `0x80000000` |
-| `build/soc/` | 统一地址表生成的硬件头文件、软件头文件和 Tcl 地址定义 |
-| `build/fpga/xc7k325t-v2.1/hision_soc.xpr` | 正式 Vivado 工程入口 |
-| `build/fpga/xc7k325t-v2.1/build-manifest.txt` | 工具版本、板卡配置、CPU 版本和 IP 版本记录 |
-| `software/apps/soc_demo/build/soc_demo.bin` | 下载到 DDR、由 miniXS 执行的裸机程序 |
+| `fpga/targets/xc7k325t-v2.1/` | 板卡参数、XDC、MIG 配置和时钟复位适配 |
+| `build/soc/` | `soc-config` 生成的 `.vh`、`.h` 和 Tcl 地址定义 |
+| `build/rtl/soc/` | `soc-rtl` 生成的 miniXS Verilog，复位地址 `0x80000000` |
+| `build/fpga/xc7k325t-v2.1/hision_soc.xpr` | `fpga-project` 创建的 Vivado 工程 |
+| `build/fpga/xc7k325t-v2.1/build-manifest.txt` | 工具、板卡、CPU 和 IP 版本记录 |
+| `build/fpga/xc7k325t-v2.1/project-inputs.sha256` | 创建工程时的配置和 BD 输入指纹，后续阶段用来识别需要重建的工程 |
+| `build/fpga/xc7k325t-v2.1/hision_soc.bit` | `fpga-bitstream` 写出的位流 |
+| `software/apps/soc_demo/build/soc_demo.bin` | `soc-app` 编译的裸机程序，之后下载到 DDR |
 
-正式工程的顶层是 **`hision_soc_wrapper`**，Block Design 名为 **`hision_soc`**。
-此前 `/tmp/hision-bd-probe/` 下的工程是临时 2024.2 检查产物，不能作为正式的
-2023.2 工程继续使用。
-
-## 3. 几个 Make 命令的区别
-
-| 命令 | 实际工作 | 是否需要 Vivado | 是否操作实板 |
-| --- | --- | --- | --- |
-| `make soc-rtl` | 生成或按源码指纹复用 SoC 模式 CPU RTL | 否 | 否 |
-| `make fpga-check` | 检查 target、XDC、DDR 引脚和 MIG 参数一致性 | 否 | 否 |
-| `make fpga-test` | 执行 `fpga-check`，再测试 JTAG DDR 检查算法和 DDR 校准保护 RTL | 否；需要 Verilator 和 C++ 工具链 | 否 |
-| `make soc-app` | 编译 UART 回显、LED 心跳裸机程序，生成 BIN/ELF/反汇编等 | 否；需要 RISC-V 工具链 | 否 |
-| `make fpga-project` | 检查配置、准备 CPU RTL、创建 BD/IP/wrapper 和 `.xpr` | 是，2023.2 | 否 |
-| `make fpga-synth JOBS=8` | 创建新工程并完成综合 | 是，含器件综合许可 | 否 |
-| `make fpga-bitstream JOBS=8` | 创建新工程，综合、布局布线、检查时序并写出 `.bit` | 是，含器件综合许可 | 否 |
-
-`JOBS=8` 是 Vivado `launch_runs -jobs 8` 的并行任务上限，不表示硬件 CPU 核数，
-也不是每个进程固定使用 8 个线程。创建工程模式不会启动这些 runs；后续 GUI 的
-并行数在 GUI 启动运行的对话框中选择。
-
-**`fpga-project`、`fpga-synth` 和 `fpga-bitstream` 是三种独立入口，不是连续的三个阶段。**
-已有 `.xpr` 时再次调用这些入口会报错，防止覆盖工程。选择 GUI 流程时，只执行
-`make fpga-project`，后续在 GUI 里继续；选择全自动流程时，从全新的生成目录直接执行
-`make fpga-bitstream JOBS=8`。
-
-`make soc-app` 与硬件构建独立：只创建 Vivado 工程时不需要它，但让 CPU 执行 demo 前
-必须准备好 `.bin`。软件不会自动嵌入 bitstream。
+正式顶层为 **`hision_soc_wrapper`**，Block Design 名为 **`hision_soc`**。
+工程引用仓库源文件；迁移工程时仅复制 `.xpr` 不够。
 
 ## 4. 环境准备
 
-### 4.1 软件工具
+### 4.1 工具与版本
 
-| 工作 | 需要的工具 |
-| --- | --- |
-| 创建工程和生成 CPU RTL | Linux/Bash、GNU Make、Git、Python 3、Tclsh、flock、JDK、sbt、Vivado 2023.2 |
-| 执行 `fpga-test` | Bash、Make、Python 3、Tclsh、Verilator、C++ 编译器；不需要 Vivado、JDK 或 sbt |
-| 编译 `soc_demo` | `riscv64-unknown-elf-gcc`、`objcopy`、`objdump`、`nm` |
-| 综合和实现 | Vivado 安装包含 Kintex-7 器件支持，并具备覆盖 `xc7k325t` 的有效许可证 |
-| 配置实板和观察输出 | JTAG 驱动/hw_server、板卡电源、JTAG 连接、USB UART 驱动和串口终端 |
+先确认 `vivado -version` 显示 `2023.2`。当前服务器只找到了 2024.2，2023.2 的实际
+安装路径需按本机环境填写。综合需要 Kintex-7 器件支持及覆盖 `xc7k325t` 的有效许可证。
 
-CPU 生成使用的 sbt 版本由 [build.properties](../project/build.properties) 固定。
-`make fpga-project` 会自动调用 `soc-rtl`，即使已有缓存，也会检查依赖和源码指纹。
-首次生成可能需要获取 Scala/sbt 依赖；不要将缺少 sbt、Java 或网络依赖误认为 Vivado 错误。
-
-在 Linux 终端加载环境并检查：
+CPU RTL 使用的 sbt 版本由 [build.properties](../project/build.properties) 固定。
+首次运行 `soc-rtl` 可能获取 Scala/sbt 依赖；缺少 Java、sbt 或网络依赖时，应处理 RTL
+生成环境。若 sbt 不在 PATH 中，脚本会尝试 `$HOME/sbt/bin/sbt`，也可指定：
 
 ```bash
-cd /nfs/home/wanghao/myWork/HisionArch
-source /实际安装路径/Vivado/2023.2/settings64.sh
-command -v vivado
-vivado -version
-python3 --version
-java -version
-make deps
+make soc-rtl SBT=/实际路径/sbt
 ```
 
-`make deps` 检查 CPU 子模块是否存在、版本是否与父仓库固定版本一致；缺失时尝试初始化。
-遇到子模块版本不一致或存在本地修改时，先保留自己的工作，再按
-[依赖说明](../docs/howto/dependencies.md) 处理，不要为了通过检查直接丢弃修改。
-
-若 sbt 不在 PATH 中，项目也会尝试 `$HOME/sbt/bin/sbt`，或可显式指定：
-
-```bash
-make fpga-project SBT=/实际路径/sbt
-```
-
-如果 Vivado 不在 PATH 中，也可给 Make 指定可执行文件；不过从已经加载
-`settings64.sh` 的终端启动仍是本文推荐方式：
+Vivado 可通过加载 `settings64.sh` 加入 PATH，也可以单独指定可执行文件：
 
 ```bash
 make fpga-project VIVADO=/实际安装路径/Vivado/2023.2/bin/vivado
 ```
 
+`make deps` 遇到子模块版本不一致或本地修改时，应先保留工作，再按
+[依赖说明](../docs/howto/dependencies.md) 处理。
+
 ### 4.2 在哪台机器运行
 
-创建工程和综合可以在有完整仓库、工具和许可证的服务器上完成。GUI 需要可用的桌面显示
-环境，例如服务器的远程桌面；只有普通 SSH 命令行时，直接启动 GUI 可能无法显示窗口。
+工程可在装有工具和许可证的服务器上构建。GUI 需要桌面显示环境，如远程桌面。
+Hardware Manager 的 **Auto Connect** 连接 `hw_server` 所在机器上的 JTAG；若板卡
+接在另一台电脑上，在该电脑运行 `hw_server`，再用 GUI 的 **Open New Target** 连接它。
+串口终端在连接 USB UART 的电脑上打开。
 
-Hardware Manager 的本地 **Auto Connect** 连接的是运行 `hw_server` 的机器上的 JTAG。
-若 FPGA 接在另一台电脑上，应在接板电脑运行 `hw_server`，由 GUI 的 **Open New Target**
-连接该服务器，或直接在接板电脑使用 Hardware Manager。串口终端在接 USB UART 的电脑上打开。
+`jtag.tcl` 的 `attach` 读取并检查已有地址定义，不会生成配置。运行它的机器需能访问
+完整仓库、匹配的 `build/soc/` 和 Python 3/Tclsh；缺少地址文件时先单独运行
+`make soc-config`。
 
-`jtag.tcl` 的 `attach` 会调用 Python 生成地址定义并读取板卡配置。因此，运行该脚本的
-机器需要可访问仓库文件、Python 3/Tclsh，以及可写的 `build/soc/`；仅复制 `.bit` 和
-单个 `jtag.tcl` 不够。
+### 4.3 已完成的验证
 
-## 5. 创建工程并检查生成结果
+截至 2026-12-11，配置检查、脚本测试和 DDR 校准保护仿真通过；用本机 Vivado 2024.2
+辅助完成过完整 BD/IP 生成。辅助综合在开始前因缺少 `Synthesis` / `xc7k325t` 许可证失败。
+目前没有指定 2023.2 的综合、实现、bitstream 或实板运行结果。下文的预期结果是验收依据。
+此前 `/tmp/hision-bd-probe/` 是 2024.2 临时检查工程，正式工程应按第 1 节重新创建。
 
-先做可选的离线检查，再创建工程。以下为 **Linux 终端**命令：
+## 5. 创建工程的检查项
+
+创建前可分别运行以下离线检查；它们不创建 Vivado 工程，也不访问真实 DDR：
 
 ```bash
-cd /nfs/home/wanghao/myWork/HisionArch
+make fpga-check
 make fpga-test
-make fpga-project
 ```
 
-如果只需做配置检查，使用 `make fpga-check`；它不要求 Verilator。
-`fpga-test` 不会访问真实 DDR，它测试的是配置、脚本算法和保护模块。
+按第 1 节准备配置和 RTL 后，`make fpga-project` 会导入已有 CPU RTL、生成 CPU 内部
+RAM 适配、建立 MIG/时钟/复位/AXI/外设连接、分配地址并验证 BD，随后生成 IP 输出和
+顶层 wrapper，保存工程并退出。
 
-默认 `TARGET` 已选 XC7K325T V2.1。需要明确记录所选目标时，创建命令也可以写成：
+默认目标为 XC7K325T V2.1。切换板卡时，对每个 Vivado 阶段使用相同的 `TARGET=...`；
+例如创建本板工程的完整写法为：
 
 ```bash
 make fpga-project TARGET=fpga/targets/xc7k325t-v2.1/target.tcl
 ```
 
-创建流程自动完成：
-
-1. 检查板卡文件，生成 SoC 地址定义和 CPU RTL。
-2. 选择器件 `xc7k325tffg900-2`，导入 CPU、SoC 包装及内部 RAM 实现。
-3. 创建 MIG、时钟、复位、DDR 校准保护、AXI 跨时钟桥及 CPU/JTAG/外设连接。
-4. 分配地址，验证 BD，并核对传播后的时钟、复位极性和 AXI 位宽。
-5. 生成 IP 输出文件与顶层 wrapper，保存 `.xpr` 和构建记录，然后退出。
-
-终端应显示 `Created .../hision_soc.xpr`。若前面有错误退出，即使目录已出现，也不能
-将残留工程视为创建成功；先查明第一处实际错误。
-
-**不要在 GUI Tcl Console 中直接 `source fpga/scripts/create_project.tcl`。**
-它是批处理入口，依赖 `argc/argv`，并在创建结束后执行 `exit`。使用 Make 创建，再打开
-`.xpr` 即可。
+终端应显示 `Created .../hision_soc.xpr`。有错误退出时，先查第一处错误；目录存在不代表
+创建成功。`create_project.tcl` 是会退出进程的批处理入口，不要在 GUI Tcl Console 里
+直接 `source` 它；用 Make 创建，再打开 `.xpr`。
 
 ## 6. 用 Vivado GUI 控制综合、实现和生成 bitstream
 
@@ -228,7 +182,7 @@ report_utilization -file [file join $report_dir utilization.rpt]
 report_drc -file [file join $report_dir drc.rpt]
 ```
 
-GUI 流程不会执行 `create_project.tcl` 中自定义的 setup/hold 检查逻辑，因此需要自行检查
+GUI 流程不会执行 `run_stage.tcl` 中自定义的 setup/hold 检查逻辑，因此需要自行检查
 这些报告。生成了文件并不等于时序和功能已通过，不应通过降低 DRC 严重性来绕过问题。
 
 ### 6.4 生成 bitstream
@@ -239,7 +193,7 @@ GUI 流程不会执行 `create_project.tcl` 中自定义的 setup/hold 检查逻
 /nfs/home/wanghao/myWork/HisionArch/build/fpga/xc7k325t-v2.1/hision_soc.runs/impl_1/hision_soc_wrapper.bit
 ```
 
-以实际 run 输出为准，修改顶层名或 run 名后文件名/目录也会变化。默认路径的脚本全自动流程
+以实际 run 输出为准，修改顶层名或 run 名后文件名/目录也会变化。独立命令 `make fpga-bitstream`
 则显式输出 `build/fpga/xc7k325t-v2.1/hision_soc.bit`，两种流程的文件名不同。
 
 上述 GUI 综合、实现和位流入口对应
@@ -247,7 +201,7 @@ GUI 流程不会执行 `create_project.tcl` 中自定义的 setup/hold 检查逻
 
 ## 7. 编译 miniXS 将要执行的程序
 
-在 **Linux 终端**执行，可以与工程查看独立进行：
+已有第 1 节生成的 SoC 配置后，在 **Linux 终端**执行；它可以与工程查看独立进行：
 
 ```bash
 cd /nfs/home/wanghao/myWork/HisionArch
@@ -453,10 +407,14 @@ CPU 缓存与 JTAG 访问之间没有自动一致性维护。
 ## 11. 已有工程如何继续、修改和重建
 
 日常继续工作时，直接打开现有 `hision_soc.xpr`，在 GUI 中运行所需阶段。
-如果修改了 CPU/平台 Scala 配置，应重新运行 `make soc-rtl`；变更 RAM 尺寸、板级参数或
+如果修改了地址表，先运行 `make soc-config`，再分别更新 RTL 和软件；如果修改了
+CPU/平台 Scala 配置，运行 `make soc-rtl`。变更 RAM 尺寸、板级参数或
 BD 拓扑时，应从源码重新创建工程，避免仍使用旧的 IP 和连接。
 重新生成 RTL 后，若 `.v` 文件集合或模块结构发生变化，也应重新创建工程；
 现有 `.xpr` 不会自动导入新增文件。
+
+后续命令会核对创建时的配置指纹。旧工程缺少 `project-inputs.sha256`，或板级配置、
+地址表、BD 创建脚本及源文件集合改变时，会提示备份并重新创建工程；不会自动覆盖旧工程。
 
 需要永久保留的 GUI 修改，应同步回 `fpga/scripts/`、板卡的 `target.tcl`、`memory.tcl`、
 `board.xdc` 或 MIG 配置生成器。只保存在生成 `.bd`/`.xci` 中的改动不会被下一次脚本重建继承。
@@ -478,31 +436,28 @@ make fpga-project
 不要把 `make clean` 当作“关闭 Vivado”或普通的重新运行步骤；它会删除根 `build/`，
 其中包括生成的 Vivado 工程、RTL 和报告。
 
-## 12. 全自动构建的替代入口
+## 12. 用独立命令逐步完成综合、实现和 bitstream
 
-如果希望把综合和实现也交给脚本，在**新的生成目录**下运行以下 Linux 命令：
+已按第 1 节创建工程后，关闭该工程的 GUI，在 **Linux 终端**中依次执行：
 
 ```bash
-cd /nfs/home/wanghao/myWork/HisionArch
-source /实际安装路径/Vivado/2023.2/settings64.sh
-make fpga-test
-make soc-app
-make fpga-bitstream JOBS=8
+make fpga-synth JOBS=8
+make fpga-impl JOBS=8
+make fpga-bitstream
 ```
 
-不要先执行 `make fpga-project` 再执行这个入口。已有工程时，选择继续使用 GUI，或按
-第 11 节备份生成目录后重建。
+每条命令成功后再执行下一条。三个命令打开同一 `.xpr`，不会重建工程或代跑前序阶段。
+如果已有成功且未过期的综合结果，可直接从 `fpga-impl` 开始；已有这样的实现结果时，
+可直接执行 `fpga-bitstream`。输入改变后需要重新执行受影响的阶段。
 
-脚本将生成以下输出，但仍不会自动配置实板：
+实现阶段输出 `timing.rpt`、`utilization.rpt`、`drc.rpt`；位流阶段核对时序并写出：
 
 ```text
 build/fpga/xc7k325t-v2.1/hision_soc.bit
-build/fpga/xc7k325t-v2.1/timing.rpt
-build/fpga/xc7k325t-v2.1/utilization.rpt
-build/fpga/xc7k325t-v2.1/drc.rpt
 ```
 
-取得 bitstream 后，仍按第 8–9 节配置 FPGA、检查 DDR、下载软件和 RUN。
+软件用 `make soc-app` 单独编译。取得 bitstream 和 BIN 后，按第 8–9 节配置 FPGA、
+检查 DDR、下载软件和 RUN。
 
 ## 13. 常见问题定位
 
@@ -512,13 +467,15 @@ build/fpga/xc7k325t-v2.1/drc.rpt
 | `vivado: command not found` | 是否加载了实际安装位置的 `settings64.sh`，或设置了 `VIVADO=...` |
 | `Target pins Vivado 2023.2` | `command -v vivado` 和 `vivado -version` 是否指向 2023.2 |
 | `Generated project already exists` | 直接打开原 `.xpr` 继续；确需重建时先按第 11 节备份 |
-| CPU 子模块校验失败、找不到 sbt | 按第 4 节处理 CPU 固定版本及 RTL 生成工具，先解决 Vivado 之前的错误 |
+| 提示先执行 `make soc-config` / `make soc-rtl` | 对应产物缺失或过期；单独运行提示的命令，再重试当前步骤 |
+| 综合或实现结果缺失、过期 | 单独运行 `make fpga-synth` 或 `make fpga-impl`，不会自动补做 |
+| CPU 子模块校验失败、找不到 sbt | 按第 4 节处理 `deps` 或 `soc-rtl` 的工具环境 |
 | `make fpga-test` 找不到 Verilator/C++ | 补齐测试工具；`make fpga-check` 可以单独完成配置检查 |
 | `Common 17-345` / 无 Synthesis 许可 | 配置覆盖该工具版本和 `xc7k325t` 的有效许可证 |
 | GUI 无法打开窗口 | 当前会话是否有可用桌面显示；使用远程桌面或可用的本地图形会话 |
 | Hardware Manager 找不到板卡 | 电源、JTAG 线缆、驱动、hw_server 和实际接板机器是否正确 |
 | `get_hw_axis` 为空 | 是否配置了本工程 bitstream、刷新了器件；检查时钟复位及 DDR 故障锁存 |
-| `attach` 报 Python/文件错误 | Vivado 进程能否调用 Python3/Tclsh、访问完整仓库并写入 `build/soc/` |
+| `attach` 报 Python/文件错误 | Vivado 进程能否调用 Python3/Tclsh、访问完整仓库及匹配的 `build/soc/`；缺失时单独运行 `make soc-config` |
 | SoC ID 不等于 `0x48495331` | 是否选错 JTAG AXI 对象、下载错 bitstream，或地址/总线链路异常 |
 | DDR 校准超时 | 按键是否释放，时钟/复位和 MIG 配置是否正确；再查物理 DDR 连接，不能直接跳过检查 RUN |
 | `status` 或 AXI 访问一直无响应 | 如果 UI 复位未释放或曾失校准，JTAG 通路本身可能被复位；按 KEY1 后重新连接。脚本的轮询超时不能中断底层阻塞的硬件事务 |

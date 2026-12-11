@@ -63,16 +63,19 @@ make app APP=coremark ITERATIONS=10
 make cpu-baseline APP=coremark
 ```
 
-基础 SoC 使用以下入口：
+基础 SoC 的各阶段独立执行，不自动代跑前序步骤：
 
 ```bash
-make soc-rtl
-make soc-app
-make fpga-check  # 默认 XC7K325T V2.1 板级配置
-make fpga-test
-# 加载 Vivado 2023.2 环境后，从新工程生成目录执行：
+make deps
+make soc-config      # 生成共享地址定义
+make soc-rtl         # 生成 CPU Verilog
+# 加载 Vivado 2023.2 环境后创建工程：
 make fpga-project
 ```
+
+随后可打开 GUI，或依次执行 `make fpga-synth JOBS=8`、`make fpga-impl JOBS=8`、
+`make fpga-bitstream`。`make soc-app` 单独编译裸机程序；`make fpga-check` 检查板级配置，
+`make fpga-test` 独立运行离线测试。详细命令职责见 [FPGA 启动流程](fpga/STARTUP.md)。
 
 系统设计见 [CPU SoC 架构](docs/architecture/cpu-soc.md)，板卡配置、Tcl 构建与 JTAG
 启动见 [FPGA SoC 指南](docs/howto/fpga-soc.md)，板卡参数和接线见

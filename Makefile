@@ -55,13 +55,16 @@ help:
 	@echo "make app APP=hello Build an application in software/apps/<name>/build/"
 	@echo "make run APP=hello Run an already built application and simulator"
 	@echo "make cpu-baseline APP=coremark  Run the optional CPU comparison experiment"
-	@echo "make soc-rtl       Generate the DDR-boot CPU RTL for the new SoC"
+	@echo "make soc-config    Generate the shared hardware/software address definitions"
+	@echo "make soc-rtl       Generate CPU RTL from the prepared dependencies and SoC config"
 	@echo "make soc-app       Build the UART echo / LED heartbeat application"
 	@echo "make fpga-check    Validate board resources (default: XC7K325T V2.1, 2 GiB DDR)"
-	@echo "make fpga-test     Check board pin/MIG consistency and JTAG DDR test logic"
-	@echo "make fpga-project  Generate the Vivado project and block design through Tcl"
-	@echo "make fpga-synth    Create a fresh project and synthesize it"
-	@echo "make fpga-bitstream Create a fresh project, implement and write the bitstream"
+	@echo "make fpga-test     Test the build workflow, JTAG DDR logic and DDR reset guard offline"
+	@echo "make fpga-project  Create a Vivado project from existing SoC config and RTL"
+	@echo "make fpga-synth    Synthesize the existing project (JOBS=N)"
+	@echo "make fpga-impl     Implement the existing synthesis result (JOBS=N)"
+	@echo "make fpga-bitstream Write a bitstream from the existing routed design"
+	@echo "  Each SoC/FPGA command runs only its own stage; run stages in order."
 	@echo "make clean         Remove the root build/ and Scala caches"
 	@echo "make clean-all     Also remove app and comparison builds; retain results and dependencies"
 	@echo "make clean-apps    Remove all apps' build products"
@@ -72,7 +75,7 @@ help:
 # CPU SoC uses the canonical build/ path for Tcl/RTL/software handoff.
 TARGET ?= fpga/targets/xc7k325t-v2.1/target.tcl
 VIVADO ?= vivado
-.PHONY: soc-config soc-rtl soc-app fpga-check fpga-test fpga-project fpga-synth fpga-bitstream
+.PHONY: soc-config soc-rtl soc-app fpga-check fpga-test fpga-project fpga-synth fpga-impl fpga-bitstream
 soc-config:
 	python3 scripts/soc-config.py --out "$(CURDIR)/build/soc"
 
@@ -85,15 +88,19 @@ soc-app:
 fpga-check:
 	tclsh fpga/scripts/check_target.tcl "$(TARGET)"
 
-fpga-test: fpga-check
+fpga-test:
+	python3 fpga/tests/workflow_test.py
 	tclsh fpga/tests/jtag_ddr_test.tcl
 	bash fpga/tests/check_ddr_guard.sh
 
-fpga-project: fpga-check soc-rtl
-	$(VIVADO) -mode batch -nojournal -nolog -source fpga/scripts/create_project.tcl -tclargs "$(TARGET)" project "$(JOBS)"
+fpga-project:
+	$(VIVADO) -mode batch -nojournal -nolog -source fpga/scripts/create_project.tcl -tclargs "$(TARGET)"
 
-fpga-synth: fpga-check soc-rtl
-	$(VIVADO) -mode batch -nojournal -nolog -source fpga/scripts/create_project.tcl -tclargs "$(TARGET)" synth "$(JOBS)"
+fpga-synth:
+	$(VIVADO) -mode batch -nojournal -nolog -source fpga/scripts/run_stage.tcl -tclargs "$(TARGET)" synth "$(JOBS)"
 
-fpga-bitstream: fpga-check soc-rtl
-	$(VIVADO) -mode batch -nojournal -nolog -source fpga/scripts/create_project.tcl -tclargs "$(TARGET)" bitstream "$(JOBS)"
+fpga-impl:
+	$(VIVADO) -mode batch -nojournal -nolog -source fpga/scripts/run_stage.tcl -tclargs "$(TARGET)" impl "$(JOBS)"
+
+fpga-bitstream:
+	$(VIVADO) -mode batch -nojournal -nolog -source fpga/scripts/run_stage.tcl -tclargs "$(TARGET)" bitstream

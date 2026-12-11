@@ -12,24 +12,32 @@ UART Lite。默认目标为 [XC7K325T V2.1](targets/xc7k325t-v2.1/README.md)：
 Vivado 2023.2、四片 x16 DDR3 共 2 GiB、25 MHz CPU/AXI、200 MHz MIG UI，
 通过 AXI Clock Converter 连接两域。`targets/template/` 保留为其他板卡的空模板。
 
-所有 Make 命令均在仓库根目录运行。加载 Vivado 2023.2 环境后，选择一种流程：
+所有 Make 命令均在仓库根目录运行，每条只负责自己的阶段。加载 Vivado 2023.2 环境后：
 
 ```bash
-# 只创建工程，后续用 Vivado GUI 操作：
-make fpga-project
+make deps           # 首次准备 CPU 子模块
+make soc-config     # 生成共享地址定义
+make soc-rtl        # 用 sbt 生成 CPU RTL
+make fpga-project   # 使用已有配置和 RTL 创建 Vivado 工程
 ```
 
-或者，从新的生成目录直接构建 bitstream：
+随后打开 `build/fpga/xc7k325t-v2.1/hision_soc.xpr`，用 GUI 完成综合、实现和位流生成。
+也可关闭 GUI，在同一工程上依次执行独立命令：
 
 ```bash
-make fpga-bitstream JOBS=8
+make fpga-synth JOBS=8
+make fpga-impl JOBS=8
+make fpga-bitstream
 ```
 
-这两个入口不要连续执行；已有工程时直接打开
-`build/fpga/xc7k325t-v2.1/hision_soc.xpr` 继续。`make fpga-test` 可独立执行离线检查，
-`make soc-app` 编译之后通过 JTAG 下载到 DDR 的软件，两者都不会配置实板。
+这些命令互不代跑；缺少前序产物时会提示补做对应步骤。仅 `fpga-project` 创建新工程，
+后续阶段使用已有工程。`fpga-project` 不调用 sbt，也不生成 CPU RTL。
 
-每个 Vivado 构建入口要求新的生成目录；详见
+其他独立命令：`make fpga-check` 校验板级配置；`make fpga-test` 运行离线脚本测试与
+保护逻辑仿真；`make soc-app` 使用已有地址定义编译之后下载到 DDR 的程序。
+这些命令均不会配置实板。
+
+完整操作见 [启动流程](STARTUP.md)，板卡扩展见
 [构建和上板指南](../docs/howto/fpga-soc.md) 与 [架构](../docs/architecture/cpu-soc.md)。
 `memory_mig7.tcl` 是可选的 7 系列适配，不指定任何具体器件或 DDR 参数。
-原 `make rtl MODE=fpga` 保留 CPU 子项目原复位地址；新 SoC 使用 `make soc-rtl`。
+原 `make rtl MODE=fpga` 保留 CPU 子项目原复位地址；本 SoC 使用 `make soc-rtl`。

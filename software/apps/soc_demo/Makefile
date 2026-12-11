@@ -16,12 +16,13 @@ FLAGS := -O2 -Wall -Wextra -march=rv64im_zicsr_zifencei -mabi=lp64 -mcmodel=meda
   -msmall-data-limit=0 -mno-relax -ffreestanding -fno-builtin -nostdlib -static
 SRCS := main.c $(DRIVERS)/soc.c $(RUNTIME)/start.S
 INPUTS := $(SRCS) $(DRIVERS)/soc.h $(RUNTIME)/link.ld Makefile \
-  $(HISION_ROOT)/hardware/soc/config/base.json $(HISION_ROOT)/scripts/soc-config.py
+  $(HISION_ROOT)/hardware/soc/config/base.json $(HISION_ROOT)/scripts/soc-config.py \
+  $(MAP_DIR)/hision_soc_map.h
 .PHONY: image clean FORCE
 $(APP_BUILD):
 	mkdir -p "$@"
 $(APP_BUILD)/.config: FORCE | $(APP_BUILD)
-	python3 "$(HISION_ROOT)/scripts/soc-config.py" --out "$(MAP_DIR)"
+	python3 "$(HISION_ROOT)/scripts/soc-config.py" --out "$(MAP_DIR)" --check
 	@key=$$(python3 "$(HISION_ROOT)/scripts/fingerprint.py" \
 	  --value="$(RISCV_CC),$(FLAGS),$$($(RISCV_CC) --version | head -1)" $(INPUTS)); \
 	if [[ ! -f "$@" || "$$(cat "$@")" != "$$key" ]]; then printf '%s\n' "$$key" > "$@"; fi
