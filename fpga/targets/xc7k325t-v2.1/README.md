@@ -22,11 +22,20 @@ DDR 参数采用用户确认在该板适用的教程配置；教程中的单片 
 | Clock Wizard 输出 | 100 MHz MIG system、200 MHz MIG reference、25 MHz CPU/AXI |
 | MIG UI 时钟 | 200 MHz |
 | 跨时钟连接 | 25 MHz AXI 矩阵通过 AXI Clock Converter 接 MIG 的 200 MHz UI |
-| UART | 115200 baud，8 数据位，无校验，1 停止位 |
+| UART | 9600 baud，8 数据位，无校验，1 停止位 |
 
 MIG 的 system/reference 选择 `No Buffer`，接内部时钟，不另占板外时钟引脚。
 `board.xdc` 不重复创建主时钟，Clock Wizard 根据 200 MHz 输入配置生成其约束。
 `axi_clock_hz` 表示 CPU、系统寄存器、GPIO 和 UART 的 **25 MHz**，不能填 MIG UI 频率。
+
+AD12/AD11 的 MRCC 输入位于时钟区 X1Y1，该区的 MMCM/PLL 被 MIG 固定占用。
+`clocking_impl.xdc` 对 Clock Wizard 的输入网使用 `CLOCK_DEDICATED_ROUTE BACKBONE`，
+允许同一 CMT 列内跨区使用专用时钟骨干。该文件仅在实现阶段按 LATE 顺序加载，
+不会在综合的 IP 黑盒上查询内部网络。最终仍需检查布线、时序和 DDR 校准。
+LED 引脚采用 32 条显式约束，因为 Vivado 的 XDC 解析器不执行 Tcl `for` 循环。
+
+25 MHz 下采用 9600 baud；115200 的整数分频误差超过 UART Lite 的 3% 限制。
+工程生成脚本在时钟传播后读回波特率，不一致时立即报错。
 
 ## 引脚来源
 
@@ -74,6 +83,15 @@ make fpga-bitstream
 这三个命令使用同一工程，分别综合、布局布线、写位流；缺少前序结果时直接报错，
 不会自动补做。仅软件有改动时，单独执行 `make soc-app` 编译 BIN；硬件无需重建。
 首次上板同样需单独执行 `make soc-app` 准备程序。
+
+从未包含 `clocking_impl.xdc` 的旧工程升级时，先关闭 GUI，并在仓库根目录执行：
+
+```bash
+mv build/fpga/xc7k325t-v2.1 "build/fpga/xc7k325t-v2.1.backup-$(date +%Y%m%d-%H%M%S)"
+make fpga-check && make fpga-project && make fpga-synth JOBS=8 && make fpga-impl JOBS=8 && make fpga-bitstream
+```
+
+备份目录保留旧工程及结果；已有地址定义、CPU RTL 和软件不需要为这次约束修复重新生成。
 
 配置检查包括：`board.txt` 与 XDC 的 37 个外部端口、DDR 的 115 个唯一引脚、
 引脚不重叠、四片 x16 容量计算、MIG/AXI 位宽和时钟配置。

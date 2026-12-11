@@ -156,7 +156,7 @@ class VivadoStageTests(unittest.TestCase):
         self.target = board / "target.tcl"
         self.target.write_text("""dict create name mock part xc7k325tffg900-2 \\
     vivado_version 2023.2 axi_clock_hz 25000000 ddr_bytes 0x80000000 \\
-    led_width 32 led_active_low 0 uart_baud 115200 xdc_files board.xdc \\
+    led_width 32 led_active_low 0 uart_baud 9600 xdc_files board.xdc \\
     memory_provider_tcl memory.tcl
 """)
         self.project = self.root / "build/fpga/mock/hision_soc.xpr"
@@ -245,6 +245,24 @@ puts "RESULT\\t$status\\t$result"
 
     def test_changed_target_prevents_all_stages(self):
         self.target.write_text(self.target.read_text().replace("25000000", "20000000"))
+        self.assert_project_recreation_required()
+
+    def test_missing_implementation_xdc_refuses_before_running(self):
+        target = self.target.read_text().strip()
+        self.target.write_text("set cfg [" + target + "]\n"
+                               "dict set cfg implementation_xdc_files {missing_impl.xdc}\n"
+                               "return $cfg\n")
+        for action in ("synth", "impl", "bitstream"):
+            with self.subTest(action=action):
+                self.assert_refused(self.scenario(action),
+                                    "Board input does not exist: missing_impl.xdc")
+
+    def test_registering_implementation_xdc_requires_project_recreation(self):
+        (self.target.parent / "clocking_impl.xdc").touch()
+        target = self.target.read_text().strip()
+        self.target.write_text("set cfg [" + target + "]\n"
+                               "dict set cfg implementation_xdc_files {clocking_impl.xdc}\n"
+                               "return $cfg\n")
         self.assert_project_recreation_required()
 
     def test_changed_map_requires_project_recreation_even_after_config_generation(self):

@@ -31,7 +31,11 @@ proc ::hision::validate {cfg} {
     }
     if {[dict get $cfg led_width] > 32} { error "AXI GPIO supports at most 32 LEDs" }
     if {[dict get $cfg led_active_low] ni {0 1}} { error "led_active_low must be 0 or 1" }
-    foreach path [concat [dict get $cfg xdc_files] [list [dict get $cfg memory_provider_tcl]]] {
+    set constraints [dict get $cfg xdc_files]
+    if {[dict exists $cfg implementation_xdc_files]} {
+        lappend constraints {*}[dict get $cfg implementation_xdc_files]
+    }
+    foreach path [concat $constraints [list [dict get $cfg memory_provider_tcl]]] {
         if {![file isfile [target_path $cfg $path]]} { error "Board input does not exist: $path" }
     }
     if {[dict exists $cfg mig_prj] && [dict get $cfg mig_prj] ne {} && ![file isfile [target_path $cfg [dict get $cfg mig_prj]]]} {
@@ -56,6 +60,23 @@ proc ::hision::load_map {} {
     }
     source [file join $out soc-map.tcl]
     return $::hision_map
+}
+proc ::hision::add_constraints {cfg} {
+    foreach xdc [dict get $cfg xdc_files] {
+        add_files -fileset constrs_1 [target_path $cfg $xdc]
+    }
+    if {[dict exists $cfg implementation_xdc_files]} {
+        foreach xdc [dict get $cfg implementation_xdc_files] {
+            set path [target_path $cfg $xdc]
+            add_files -fileset constrs_1 $path
+            set object [single [get_files $path] {implementation constraint file}]
+            # IP-internal nets are available after linking the OOC checkpoints,
+            # not while synthesizing the top-level black boxes.
+            set_property USED_IN_SYNTHESIS false $object
+            set_property USED_IN_IMPLEMENTATION true $object
+            set_property PROCESSING_ORDER LATE $object
+        }
+    }
 }
 proc ::hision::project_signature {cfg map} {
     # BD configuration and its generating scripts are not tracked by Vivado's

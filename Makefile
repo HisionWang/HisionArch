@@ -91,6 +91,7 @@ fpga-check:
 fpga-test:
 	python3 fpga/tests/workflow_test.py
 	tclsh fpga/tests/jtag_ddr_test.tcl
+	tclsh fpga/tests/jtag_load_test.tcl
 	bash fpga/tests/check_ddr_guard.sh
 
 fpga-project:

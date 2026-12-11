@@ -24,7 +24,7 @@ add_files -norecurse [glob -directory $rtl *.v]
 add_files -norecurse [glob -directory [file join $root hardware soc rtl] *.sv]
 add_files -norecurse [file join $dir cpu_memories.v]
 set_property include_dirs [list [file join $root build soc]] [get_filesets sources_1]
-foreach xdc [dict get $cfg xdc_files] { add_files -fileset constrs_1 [hision::target_path $cfg $xdc] }
+hision::add_constraints $cfg
 update_compile_order -fileset sources_1
 hision::build_bd $cfg $map
 set bd [get_files */hision_soc.bd]

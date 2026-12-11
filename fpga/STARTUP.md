@@ -265,6 +265,13 @@ get_hw_axis
 hision::debug::attach fpga/targets/xc7k325t-v2.1/target.tcl
 hision::debug::wait_ddr
 hision::debug::status
+
+
+hision::debug::load_bin software/apps/soc_demo/build/soc_demo.bin
+hision::debug::status
+
+hision::debug::run
+hision::debug::status
 ```
 
 `attach` 重置 JTAG AXI 主设备，读取并核对 SoC ID `0x48495331`。
@@ -335,7 +342,7 @@ loader 会停核、等待校准，然后从 `0x80000000` 开始按 little-endian
 
 | 参数 | 设置 |
 | --- | --- |
-| 波特率 | 115200 |
+| 波特率 | 9600 |
 | 数据格式 | 8 数据位，无校验，1 停止位（8N1） |
 | 流控 | 无硬件流控，无软件流控 |
 | 本地回显 | 关闭，便于确认字符确实由板端回显 |
@@ -509,7 +516,7 @@ build/fpga/xc7k325t-v2.1/hision_soc.bit
 | `status` 或 AXI 访问一直无响应 | 如果 UI 复位未释放或曾失校准，JTAG 通路本身可能被复位；按 KEY1 后重新连接。脚本的轮询超时不能中断底层阻塞的硬件事务 |
 | DDR 读回不符 | 先停核并检查 DDR 校准、时序和引脚，再定位失败地址；暂不启动 CPU |
 | DDR 下载/读回成功，但 RUN 后 `bus_error=1`，LED 与串口都无输出 | 旧 CPU 的写使能错误会导致首次 GPIO 写入被拒绝；按第 11.1 节应用补丁、生成 RTL 并重建 bitstream。若已更新，继续定位 AXI 错误响应；`bus_busy=1` 的单次采样不能单独证明死锁 |
-| 下载成功但串口没有欢迎文本 | 是否执行 RUN、RUN 前是否打开正确串口、参数是否为 115200/8N1/无流控；再查看 CPU 状态和 LED |
+| 下载成功但串口没有欢迎文本 | 是否执行 RUN、RUN 前是否打开正确串口、参数为 9600/8N1/无流控；再查看 CPU 状态和 LED |
 | 串口乱码 | UART 配置是否与终端一致，是否仍使用旧 bitstream；系统时钟应为 25 MHz |
 | 串口有重复字符 | 先关闭终端本地回显，再确认板端回显 |
 | 下载后又执行 DDR 测试 | 程序可能已被采样写覆盖；重新执行 `load_bin` 后再 RUN |
