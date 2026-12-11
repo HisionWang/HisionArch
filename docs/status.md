@@ -11,15 +11,18 @@
   `soc_demo` 程序（串口回显、LED 心跳）。
 - 实验：CPU 对比在 `experiments/cpu-baseline/`；memory-offload 仍为实验草案。
 
-## CPU SoC：已有实现，待板卡集成
+## CPU SoC：已有实现和 XC7K325T 板级配置，待实现/上板验证
 
 已写入 CPU AXI/复位控制、系统寄存器、64→32 位外设寄存器适配 RTL，以及 Tcl 创建的
 2 主 4 从 AXI 矩阵、JTAG AXI、DDR 接口、GPIO 和 UART 连接。
 地址由统一 JSON 生成。Tcl 流程包括目标配置校验、工程/BD/IP 创建、BRAM 适配、综合、
 实现、报告、bitstream、显式硬件配置和 JTAG 下载/读回/启动。
 
-默认目标刻意不填写 FPGA part、Vivado 版本、DDR、时钟、LED、串口或引脚。
-提供 MIG7 的可选适配，需要实际 `.prj` 和 XDC。没有具体板卡工程或可烧录 bitstream。
+默认目标为 XC7K325T V2.1 / Vivado 2023.2，按用户提供的已验证教程配置 MIG，
+四片 x16 DDR 共 2 GiB，CPU/AXI 25 MHz，经 CDC 接 MIG UI 200 MHz。
+LED/KEY 顺序以 `hardware/board.txt` 为准；DDR 引脚以板卡原理图为准。
+配置、生成脚本与 XDC 已纳入工程，尚无经过指定工具实现验证的 bitstream。
+通用 MIG7 适配和空模板继续保留。
 架构和限制见 [CPU SoC](architecture/cpu-soc.md)，接板流程见
 [FPGA 指南](howto/fpga-soc.md)。
 
@@ -36,13 +39,17 @@
   外设适配 RTL 语法检查通过。保留仅使用低地址位/部分总线字段的未使用信号提示。
 - Tcl 库加载、脚本结构和 shell 语法检查完成；空模板正确报告缺少板卡配置。
 
-当前环境未发现 Vivado；没有执行 IP/BD 生成、综合、实现、Hardware Manager 或上板。
-没有新增或运行功能测试。AXI 协议行为、BRAM 推断、DDR 配置/校准、时序和程序执行
-均待后续验证，不能将 RTL 静态检查视为完整 SoC 验证。
+以上为板级适配前的记录。板级适配后新增了引脚/MIG 一致性检查、JTAG DDR
+采样测试逻辑检查，以及 DDR 校准丢失保护的 Verilator 动态仿真；
+在共享目录找到的 Vivado 2024.2 上完成了完整 BD 验证、全部 IP 和 wrapper 辅助生成，
+核对了完整 2 GiB 映射、AXI ID、复位极性及 UART 时钟。
+辅助综合因缺少 `Synthesis` / `xc7k325t` 许可证（`Common 17-345`）在开始前失败。
+指定版本 2023.2 的综合、实现、Hardware Manager 和上板运行仍未执行；
+最新辅助验证范围见板卡 README。静态检查和 IP 生成不能视为完整 SoC 验证。
 
 ## 后续
 
-优先补齐真实板卡配置，完成 CPU SoC 综合、时序收敛与 JTAG/DDR/UART/LED 上板。
+使用 Vivado 2023.2 完成 CPU SoC 综合、时序收敛与 JTAG/DDR/UART/LED 上板。
 之后接入加速器、DMA、共享数据协议和性能观测。
 持久存储启动、操作系统、PCB 与外壳尚未实现。
 

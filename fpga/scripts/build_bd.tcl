@@ -1,4 +1,13 @@
 proc ::hision::build_bd {cfg map} {
+    # Module-reference elaboration requires included headers to be registered,
+    # even when their directory is already present in include_dirs.
+    add_files -norecurse [file join [root] build soc hision_soc_map.vh]
+    # Vivado module references require a Verilog/VHDL top. These wrappers use
+    # Verilog-2001 syntax despite their .sv suffix; declare their language here.
+    foreach module {hision_cpu_axi hision_sysctrl hision_mmio32} {
+        set_property file_type Verilog [get_files [file join [root] hardware soc rtl $module.sv]]
+    }
+    update_compile_order -fileset sources_1
     create_bd_design hision_soc
     uplevel #0 [list source [target_path $cfg [dict get $cfg memory_provider_tcl]]]
     if {![llength [info procs ::hision::create_memory]]} { error "Provider must define hision::create_memory cfg" }
@@ -74,6 +83,9 @@ proc ::hision::build_bd {cfg map} {
         }
     }
     validate_bd_design
+    if {[dict exists $memory validation_proc]} {
+        [dict get $memory validation_proc] $cfg
+    }
     foreach property {DATA_WIDTH ADDR_WIDTH} {
         if {[get_property CONFIG.$property [get_bd_intf_pins jtag/M_AXI]] != 32} {
             error "JTAG $property must be 32 for the supplied Hardware Manager scripts"
@@ -81,7 +93,10 @@ proc ::hision::build_bd {cfg map} {
     }
     set actual_hz [get_property CONFIG.FREQ_HZ $clk]
     if {$actual_hz eq {} || $actual_hz != [dict get $cfg axi_clock_hz]} {
-        error "Memory UI clock ($actual_hz Hz) disagrees with target axi_clock_hz"
+        error "Fabric clock ($actual_hz Hz) disagrees with target axi_clock_hz"
+    }
+    if {[get_property CONFIG.C_S_AXI_ACLK_FREQ_HZ $uart] != [dict get $cfg axi_clock_hz]} {
+        error "UART clock propagation disagrees with target axi_clock_hz"
     }
     save_bd_design
 }

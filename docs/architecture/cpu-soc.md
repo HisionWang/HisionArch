@@ -4,8 +4,9 @@
 通过 UART 输出文本、接收字符，并控制 LED。互联使用 Vivado AXI Interconnect 的
 2 主、4 从矩阵结构。加速器后续作为新的控制从设备和访存主设备接入。
 
-已提供集成 RTL、Tcl 工程生成流程和裸机程序。具体板卡尚未选定，因此当前没有
-可直接烧录的 bitstream，也没有完成 Vivado 综合、实现或上板验证。
+已提供集成 RTL、Tcl 工程生成流程和裸机程序，以及
+[XC7K325T V2.1 板级目标](../../fpga/targets/xc7k325t-v2.1/README.md)。
+当前没有完成指定 Vivado 2023.2 的综合、实现或上板验证。
 
 ## 数据通路
 
@@ -14,7 +15,8 @@ flowchart LR
   CPU[miniXiangShan<br/>L1 I/D + L2] --> GATE[CPU AXI 事务与复位控制]
   GATE -->|S00 / AXI4 64位| AXI[AXI Interconnect<br/>2 × 4 矩阵]
   JTAG[JTAG to AXI Master] -->|S01 / AXI4 32位| AXI
-  AXI -->|M00| MIG[MIG / DDR 控制器]
+  AXI -->|M00| CDC[板级 AXI CDC]
+  CDC --> MIG[MIG / DDR 控制器]
   MIG --> DDR[片外 DDR]
   AXI -->|M01 / AXI Lite 64位| SYS[系统控制寄存器]
   AXI -->|M02 / AXI Lite 64位| GB[寄存器适配 64 → 32]
@@ -55,10 +57,12 @@ CPU 地址为 `0x40020010`，原生偏移为 `0x08`。不能直接使用默认 U
 
 ## 时钟与复位
 
-首版只使用一个 AXI 时钟域：DDR 控制器的 UI 时钟，同时驱动 CPU、JTAG AXI、矩阵、
-系统控制和外设。实际频率由 MIG/板卡方案决定；`target.tcl` 中的 `axi_clock_hz`
-必须与实际 UI 时钟一致，脚本会比对时钟元数据。CPU 的可达频率和资源占用需综合、
-布局布线后确定；若 UI 时钟过高，应在板卡适配中增加独立 CPU 时钟域和 AXI CDC。
+CPU、JTAG AXI、矩阵、系统控制和外设共用系统时钟；`target.tcl` 中的
+`axi_clock_hz` 必须与该时钟一致，脚本会比对时钟元数据。
+XC7K325T V2.1 使用 25 MHz 系统域，通过 AXI Clock Converter 连接 200 MHz MIG UI 域。
+板上 200 MHz 差分输入经 Clock Wizard 产生 MIG 系统输入 100 MHz、参考 200 MHz
+和系统 25 MHz；MIG 的 DDR 时钟为 800 MHz（4:1 UI 比例）。CPU 的实际可达频率
+和资源占用仍需综合、布局布线确认。通用 MIG7 provider 保留单 UI 时钟域方案。
 
 板卡 memory provider 负责 DDR 物理接口、输入时钟、外部复位、UI 复位同步及 AXI 复位。
 提供的 7 系列适配使用 MIG `ui_clk_sync_rst` 驱动 Processor System Reset，产生同域

@@ -10,4 +10,4 @@ CPU 保持在独立子项目中，主仓库实现总线与复位适配。
 
 系统设计、限制和后续加速器接入见 [CPU SoC 架构](../../docs/architecture/cpu-soc.md)。
 地址表见 [地址映射](../../docs/interfaces/memory-map.md)，Tcl/板卡流程见
-[FPGA 指南](../../docs/howto/fpga-soc.md)。当前尚无具体板卡或上板结果。
+[FPGA 指南](../../docs/howto/fpga-soc.md)。已提供 XC7K325T V2.1 的板级配置，尚无上板结果。

@@ -16,4 +16,4 @@ make rtl MODE=fpga
 
 输出位于 `build/rtl/`。`fpga` 模式只生成核 RTL，板卡工程、RAM IP、DDR
 与外设采用新的 `soc` 模式和 `hardware/soc/rtl/` 集成，通过 `fpga/scripts/` 创建完整
-Block Design。新 SoC 使用 `make soc-rtl`；具体板卡参数尚待填写。
+Block Design。新 SoC 使用 `make soc-rtl`；默认板级目标为 XC7K325T V2.1，配置位于 `fpga/targets/xc7k325t-v2.1/`。

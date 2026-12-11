@@ -10,7 +10,7 @@
 | 系统控制 | `0x40000000` | 64 KiB，未定义偏移返回 SLVERR | 不可缓存 |
 | LED GPIO | `0x40010000` | 64 KiB，仅下表偏移有效 | 不可缓存 |
 | UART Lite | `0x40020000` | 64 KiB，仅下表偏移有效 | 不可缓存 |
-| DDR | `0x80000000` | `target.tcl` 的 `ddr_bytes`，当前待填 | 可缓存 |
+| DDR | `0x80000000` | `target.tcl` 的 `ddr_bytes`；XC7K325T 为 2 GiB，至 `0xffffffff` | 可缓存 |
 
 首版 DDR 容量为 2 的幂，最大 2 GiB；CPU 启动地址是 DDR 起始地址。
 未映射地址由矩阵返回 DECERR。CPU 记录 AXI 错误，但当前核不保证把所有总线错误转成
@@ -28,7 +28,7 @@
 | `0x08` | CONTROL | R/W | bit0 RUN；复位 0，其余位读零，写忽略 |
 | `0x10` | STATUS | R | bit0 DDR ready；bit1 CPU in reset；bit2 CPU AXI busy；bit3 RUN 请求；bit4 AXI error 粘滞标志 |
 | `0x18` | SCRATCH | R/W | 64 位调试暂存，复位 0；JTAG 脚本仅访问低 32 位 |
-| `0x20` | CLOCK_HZ | R | 实际 AXI/CPU UI 时钟 Hz，来自板卡配置 |
+| `0x20` | CLOCK_HZ | R | 实际 AXI/CPU 系统时钟 Hz，XC7K325T 为 25 MHz；不等于 MIG UI 时钟 |
 | `0x28` | BOARD_IO | R | bits7:0 LED 数量；bit8 LED 为低电平点亮 |
 
 向只读或未定义地址写入返回 SLVERR。错误标志在 CPU 收到非 OKAY 响应后置位，只有

@@ -13,7 +13,7 @@ CPU 核，与 `hardware/soc/rtl/` 的 AXI/复位/寄存器模块集成。
 ## CPU SoC 起步平台
 
 第一版为 CPU 和 JTAG AXI 双主设备，连接 AXI 矩阵、DDR、系统控制、LED 与 UART。
-Vivado 项目和 IP 由 Tcl 创建，板卡资源待填写。详细结构与启动边界见
+Vivado 项目和 IP 由 Tcl 创建；默认 XC7K325T V2.1 目标使用全部 2 GiB DDR，待实现与上板验证。详细结构与启动边界见
 [CPU SoC 架构](cpu-soc.md)，构建方式见 [FPGA 指南](../howto/fpga-soc.md)。
 
 ## 目标系统（规划）

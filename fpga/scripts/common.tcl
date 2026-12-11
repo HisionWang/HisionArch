@@ -20,7 +20,7 @@ proc ::hision::validate {cfg} {
         if {![dict exists $cfg $key] || [dict get $cfg $key] eq {}} { lappend missing $key }
     }
     if {[llength $missing]} { error "Board configuration is incomplete: [join $missing {, }]. No FPGA part or board resources are assumed." }
-    if {![regexp {^[a-zA-Z0-9_-]+$} [dict get $cfg name]]} { error "Use a simple target name (letters, digits, underscore, hyphen)" }
+    if {![regexp {^[a-zA-Z0-9][a-zA-Z0-9_.-]*$} [dict get $cfg name]]} { error "Use a target name starting with a letter/digit, followed by letters, digits, dots, underscores or hyphens" }
     foreach key {axi_clock_hz ddr_bytes led_width uart_baud} {
         set value [dict get $cfg $key]
         if {![string is entier -strict $value] || $value <= 0} { error "$key must be a positive integer (hex accepted)" }
@@ -37,6 +37,14 @@ proc ::hision::validate {cfg} {
     if {[dict exists $cfg mig_prj] && [dict get $cfg mig_prj] ne {} && ![file isfile [target_path $cfg [dict get $cfg mig_prj]]]} {
         error "MIG configuration file not found"
     }
+    if {[dict exists $cfg validation_script] && [dict get $cfg validation_script] ne {}} {
+        set validator [target_path $cfg [dict get $cfg validation_script]]
+        if {![file isfile $validator]} { error "Board validation script not found: $validator" }
+        if {[catch {exec python3 $validator [dict get $cfg target_file]} result]} {
+            error "Board-specific validation failed: $result"
+        }
+        puts $result
+    }
     return $cfg
 }
 proc ::hision::load_map {} {
@@ -52,12 +60,14 @@ proc ::hision::ip {name instance} {
     return [create_bd_cell -type ip -vlnv [lindex $choices end] $instance]
 }
 proc ::hision::net {driver args} {
-    connect_bd_net $driver {*}[get_bd_pins $args]
+    # Vivado collections carry object types. Tcl {*} expansion converts them
+    # to path strings, which connect_bd_net does not resolve as pin objects.
+    foreach pin $args { connect_bd_net $driver [get_bd_pins $pin] }
 }
 proc ::hision::intf {left right} {
     connect_bd_intf_net [get_bd_intf_pins $left] [get_bd_intf_pins $right]
 }
 proc ::hision::single {objects label} {
     if {[llength $objects] != 1} { error "Expected exactly one $label, got: $objects" }
-    return [lindex $objects 0]
+    return $objects
 }

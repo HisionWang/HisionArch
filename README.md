@@ -11,7 +11,7 @@ CPU 为作者自研的 [miniXiangShan](https://github.com/XiangShanLab/miniXiang
 
 已有 CPU 仿真构建、NEMU 差分接入、裸机 hello/CoreMark 与双 CPU 基线实验。
 新增 CPU SoC 集成 RTL、AXI 矩阵与 Vivado Tcl 构建流程，包含 JTAG/DDR 启动、
-LED 和真实 UART；板卡资源待填写，尚未综合或上板。加速器、DMA、PCB 与外壳仍在规划中。
+LED 和真实 UART；已增加 XC7K325T V2.1 的 64 位、2 GiB DDR 板级配置，尚未完成指定 Vivado 2023.2 的综合与上板验证。加速器、DMA、PCB 与外壳仍在规划中。
 具体范围见 [当前状态](docs/status.md) 与 [路线图](docs/roadmap.md)。
 
 ## 开始使用
@@ -68,13 +68,15 @@ make cpu-baseline APP=coremark
 ```bash
 make soc-rtl
 make soc-app
-make fpga-check  # 默认模板预期报缺少板卡资源
-# 填写真实 target.tcl 后：
-make fpga-project TARGET=fpga/targets/<board>/target.tcl
+make fpga-check  # 默认 XC7K325T V2.1 板级配置
+make fpga-test
+# 加载 Vivado 2023.2 环境后，从新工程生成目录执行：
+make fpga-project
 ```
 
 系统设计见 [CPU SoC 架构](docs/architecture/cpu-soc.md)，板卡配置、Tcl 构建与 JTAG
-启动见 [FPGA SoC 指南](docs/howto/fpga-soc.md)。`MODE=fpga` 保留旧的 CPU RTL 配置。
+启动见 [FPGA SoC 指南](docs/howto/fpga-soc.md)，板卡参数和接线见
+[XC7K325T V2.1](fpga/targets/xc7k325t-v2.1/README.md)。`MODE=fpga` 保留旧的 CPU RTL 配置。
 双 CPU 比较的计时与公平性边界见
 [实验方法](experiments/cpu-baseline/METHODOLOGY.md)。
 

@@ -1,7 +1,8 @@
 # 构建和启动 FPGA SoC
 
-先阅读 [CPU SoC 架构](../architecture/cpu-soc.md)。目前没有选定 FPGA 和板卡，
-`template` 是待填写的配置模板；它会明确报缺项，不能生成 bitstream。
+先阅读 [CPU SoC 架构](../architecture/cpu-soc.md)。默认板卡为
+[XC7K325T V2.1](../../fpga/targets/xc7k325t-v2.1/README.md)，使用 Vivado 2023.2 和全部 2 GiB DDR。
+`template` 仍是其他板卡的待填写模板；显式选择它时会报缺项。
 
 ## 先构建板卡无关部分
 
@@ -12,7 +13,8 @@ make fpga-check
 ```
 
 前两个命令分别生成 `build/rtl/soc/` 和 `software/apps/soc_demo/build/soc_demo.bin`。
-第三个命令在默认模板上预期失败，列出缺少的板卡信息；它不依赖 Vivado。
+第三个命令核对配置、引脚和 MIG 输入；它不依赖 Vivado。`make fpga-test` 还验证 JTAG DDR
+检查脚本对地址混叠和数据通道故障的检测能力，并运行 DDR 校准丢失保护的 Verilator 仿真。
 
 `soc_demo` 是单独的真实 UART/LED 应用，`hello`、`coremark` 使用仿真运行库。
 `soc_demo` 的链接地址来自 SoC map，另预留 16 KiB 软件栈；这不是物理 DDR 容量配置。
@@ -32,7 +34,7 @@ SoC/Vivado 流程统一使用仓库根 `build/` 交换生成文件。`make soc-r
 | `name` | 目标名称，用于生成目录 |
 | `part` | 完整 FPGA part，含封装和速度等级 |
 | `vivado_version` | 采用的精确 Vivado 主次版本，如工具 `version -short` 输出 |
-| `axi_clock_hz` | DDR 控制器实际 UI 时钟，单位 Hz |
+| `axi_clock_hz` | CPU、互联和外设的实际系统时钟，单位 Hz；板级 provider 可通过 CDC 连接不同的 MIG UI 时钟 |
 | `ddr_bytes` | 实际可用 DDR 映射容量，字节，V1 要求 2 的幂且不超过 2 GiB |
 | `led_width` / `led_active_low` | 板载 LED 数量及点亮电平，1–32 路，极性 0 或 1 |
 | `uart_baud` | 终端使用的波特率，8 数据位、无校验、1 停止位 |
@@ -61,7 +63,7 @@ proc ::hision::create_memory {cfg} {
     # 返回以下 dict（值必须是当前 BD 中已存在的对象路径）：
     return [dict create \
         axi <DDR_AXI_slave_interface> \
-        clk <UI_clock_output_pin> \
+        clk <fabric_clock_output_pin> \
         aresetn <synchronized_active_low_fabric_reset_pin> \
         calibrated <calibration_done_pin> \
         segment <DDR_slave_address_segment>]
@@ -69,7 +71,8 @@ proc ::hision::create_memory {cfg} {
 ```
 
 AXI 接口必须支持 AXI4、窄事务和 CPU 的 64 字节 INCR burst。
-UI 时钟频率元数据必须准确。返回的 `aresetn` 应覆盖控制器 UI 复位和失锁/板卡复位，
+返回的系统时钟频率元数据必须准确；provider 内部完成 MIG UI 到系统域的 CDC。
+返回的 `aresetn` 应覆盖控制器 UI 复位和失锁/板卡复位，
 至少满足所有 IP 的复位时长要求；校准丢失需要触发系统复位。实际板卡的电源、参考
 时钟、DDR reset 时序由该适配负责。采用 DDR4/其他系列时，可按此契约替换控制器。
 
@@ -110,6 +113,7 @@ source fpga/scripts/program.tcl
 source fpga/scripts/jtag.tcl
 hision::debug::attach fpga/targets/<board>/target.tcl
 hision::debug::status
+hision::debug::test_ddr       ;# 覆写少量采样地址；先测试再下载镜像
 hision::debug::load_bin software/apps/soc_demo/build/soc_demo.bin
 hision::debug::run
 ```
@@ -139,5 +143,5 @@ CPU 处于复位时，JTAG 仍可以访问 GPIO、UART 和 DDR。下载脚本始
 `stop` 会丢弃 CPU 内部缓存状态，不可用作保存现场的暂停；运行中 JTAG DDR 访问不一致。
 软件想保留的数据应使用后续明确的缓存维护/通信协议。
 
-本地当前没有可用 Vivado 命令，也没有完整板卡配置，因此 Vivado 专有属性、DDR IP
-生成、综合/实现、JTAG Hardware Manager 操作和实际程序运行均待选板后确认。
+板级配置已提供；验证范围以板卡 README 为准。辅助版本的 IP/BD 检查不替代指定
+Vivado 2023.2 的综合、实现、DDR 校准和板端程序验证。

@@ -57,7 +57,8 @@ help:
 	@echo "make cpu-baseline APP=coremark  Run the optional CPU comparison experiment"
 	@echo "make soc-rtl       Generate the DDR-boot CPU RTL for the new SoC"
 	@echo "make soc-app       Build the UART echo / LED heartbeat application"
-	@echo "make fpga-check    List missing board resources (TARGET=.../target.tcl)"
+	@echo "make fpga-check    Validate board resources (default: XC7K325T V2.1, 2 GiB DDR)"
+	@echo "make fpga-test     Check board pin/MIG consistency and JTAG DDR test logic"
 	@echo "make fpga-project  Generate the Vivado project and block design through Tcl"
 	@echo "make fpga-synth    Create a fresh project and synthesize it"
 	@echo "make fpga-bitstream Create a fresh project, implement and write the bitstream"
@@ -69,9 +70,9 @@ help:
 	@echo "Start here: README.md and docs/README.md"
 
 # CPU SoC uses the canonical build/ path for Tcl/RTL/software handoff.
-TARGET ?= fpga/targets/template/target.tcl
+TARGET ?= fpga/targets/xc7k325t-v2.1/target.tcl
 VIVADO ?= vivado
-.PHONY: soc-config soc-rtl soc-app fpga-check fpga-project fpga-synth fpga-bitstream
+.PHONY: soc-config soc-rtl soc-app fpga-check fpga-test fpga-project fpga-synth fpga-bitstream
 soc-config:
 	python3 scripts/soc-config.py --out "$(CURDIR)/build/soc"
 
@@ -83,6 +84,10 @@ soc-app:
 
 fpga-check:
 	tclsh fpga/scripts/check_target.tcl "$(TARGET)"
+
+fpga-test: fpga-check
+	tclsh fpga/tests/jtag_ddr_test.tcl
+	bash fpga/tests/check_ddr_guard.sh
 
 fpga-project: fpga-check soc-rtl
 	$(VIVADO) -mode batch -nojournal -nolog -source fpga/scripts/create_project.tcl -tclargs "$(TARGET)" project "$(JOBS)"

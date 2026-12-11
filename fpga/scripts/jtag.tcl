@@ -84,6 +84,37 @@ proc ::hision::debug::load_bin {path} {
     }
     puts "Loaded and read back $bytes bytes at [format 0x%x $base]; CPU remains in reset"
 }
+# Destructive sparse DDR test. Run before load_bin, with the CPU in reset.
+# Write all addresses before reading any back to detect address aliasing.
+# Both halves of every sampled 64-bit word exercise all four x16 devices.
+proc ::hision::debug::test_ddr {} {
+    variable cfg; variable map
+    stop
+    wait_ddr
+    set bytes [dict get $cfg ddr_bytes]
+    set base [dict get $map ddr_base]
+    set offsets [list 0 4 [expr {$bytes-8}] [expr {$bytes-4}]]
+    # Probe every address bit as well as the top of the mapped aperture.
+    for {set bit 3} {(1 << $bit) < $bytes} {incr bit} {
+        lappend offsets [expr {1 << $bit}] [expr {(1 << $bit)+4}]
+    }
+    set offsets [lsort -integer -unique $offsets]
+    foreach salt {0xa5a55a5a 0x5a5aa5a5} {
+        foreach offset $offsets {
+            set address [expr {$base+$offset}]
+            write32 $address [expr {($address ^ $salt) & 0xffffffff}]
+        }
+        foreach offset $offsets {
+            set address [expr {$base+$offset}]
+            set expected [expr {($address ^ $salt) & 0xffffffff}]
+            set actual [read32 $address]
+            if {$actual != $expected} {
+                error [format "DDR address/data test failed at 0x%08x: expected 0x%08x, got 0x%08x" $address $expected $actual]
+            }
+        }
+    }
+    puts "DDR sparse test passed: [llength $offsets] words across $bytes bytes; not an exhaustive memory test. Reload the program before RUN."
+}
 proc ::hision::debug::run {} {
     variable map
     wait_ddr

@@ -102,8 +102,8 @@ module hision_sysctrl #(parameter integer AXI_CLOCK_HZ=0,
           `HISION_SYS_STATUS_OFFSET:
             r_data <= {59'b0,bus_error,run_requested,bus_busy,cpu_in_reset,calibrated};
           `HISION_SYS_SCRATCH_OFFSET: r_data <= scratch;
-          `HISION_SYS_CLOCK_HZ_OFFSET: r_data <= {32'b0,32'(AXI_CLOCK_HZ)};
-          `HISION_SYS_BOARD_IO_OFFSET: r_data <= {55'b0,1'(LED_ACTIVE_LOW),8'(LED_WIDTH)};
+          `HISION_SYS_CLOCK_HZ_OFFSET: r_data <= {32'b0,AXI_CLOCK_HZ[31:0]};
+          `HISION_SYS_BOARD_IO_OFFSET: r_data <= {55'b0,LED_ACTIVE_LOW[0],LED_WIDTH[7:0]};
           default: r_resp <= 2'b10;
         endcase
       end
