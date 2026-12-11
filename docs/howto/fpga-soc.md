@@ -45,6 +45,7 @@ SoC/Vivado 流程统一使用仓库根 `build/` 交换生成文件。`make soc-r
 | `led_width` / `led_active_low` | 板载 LED 数量及点亮电平，1–32 路，极性 0 或 1 |
 | `uart_baud` | 终端使用的波特率，8 数据位、无校验、1 停止位 |
 | `xdc_files` | 非空 XDC 文件列表，含真实引脚、电平与输入时钟约束 |
+| `implementation_xdc_files` | 可选：仅用于实现的 XDC；不参与综合，按 LATE 顺序加载，适用于链接后才存在的 IP 内部网络 |
 | `memory_provider_tcl` | DDR、时钟和复位适配脚本路径 |
 | `mig_prj` | 仅 MIG7 适配需要，来自实际板卡 MIG 配置的 `.prj` |
 
@@ -149,7 +150,27 @@ hision::debug::status
 ```
 
 CPU 处于复位时，JTAG 仍可以访问 GPIO、UART 和 DDR。下载脚本始终先停 CPU、等待校准，
-按 little-endian 32 位字下载并立即读回；首版速度较慢，后续再增加批量传输。
+按 little-endian 32 位字组装，默认每块最多 256 字（1 KiB），通过 AXI4 INCR burst
+写入，再整块读回并比较所有字；尾块自动缩短，不足 4 字节的末尾补零，且不跨 4 KiB 边界。
+开始下载时，在首个多字块的镜像范围内探测两个字，分别用单字读取确认写入顺序、用 burst
+读取确认返回顺序，然后用真实镜像覆盖探测数据，避免写入和读回同时颠倒而误判成功。
+下载结束 CPU 仍处于复位；只有全部校验通过后才执行 `hision::debug::run`。
+`load_bin <path> <burst_words>` 可指定每块 1–256 字，设为 1 可回退为逐字写入/校验。
+每秒报告一次下载/读回进度，结束时报告耗时。这些是主机 Tcl 脚本改动，无需重建 bitstream；
+在已连接的 Vivado Tcl Console 中重新加载并 attach：
+
+```tcl
+source /home/WH/HisionArch/fpga/scripts/jtag.tcl
+hision::debug::attach /home/WH/HisionArch/fpga/targets/xc7k325t-v2.1/target.tcl
+hision::debug::load_bin /home/WH/HisionArch/software/apps/soc_demo/build/soc_demo.bin
+# 确认上一条成功，再运行：
+hision::debug::run
+```
+
+burst 上限及数据接口参考 [PG174](https://docs.amd.com/api/khub/documents/LqQTk0RcZiVWPLA84Eji0A/content)。
+[UG908 写事务示例](https://docs.amd.com/r/2023.2-English/ug908-vivado-programming-debugging/Creating-and-Running-a-Write-Transaction)
+与 [UG936 示例](https://docs.amd.com/r/2023.1-English/ug936-vivado-tutorial-programming-debugging/Step-2-Program-the-KC705-Board-and-Interact-with-the-JTAG-to-AXI-Master-Core)
+对文本字序的描述不同，因此下载时实际探测，不依赖同向的 burst 写/读自检。
 `stop` 会丢弃 CPU 内部缓存状态，不可用作保存现场的暂停；运行中 JTAG DDR 访问不一致。
 软件想保留的数据应使用后续明确的缓存维护/通信协议。
 

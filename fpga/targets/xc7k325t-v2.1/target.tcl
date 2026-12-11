@@ -11,8 +11,9 @@ return [dict create \
     ddr_data_width 64 \
     led_width 32 \
     led_active_low 0 \
-    uart_baud 115200 \
+    uart_baud 9600 \
     xdc_files {board.xdc} \
+    implementation_xdc_files {clocking_impl.xdc} \
     memory_provider_tcl memory.tcl \
     mig_prj mig.prj \
     validation_script ../../tests/check_xc7k325t.py \

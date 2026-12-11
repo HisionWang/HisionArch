@@ -13,29 +13,89 @@ proc ::hision::debug::attach {target_file {axis_name {}}} {
     if {$id != [dict get $map sys_id]} { error [format "Unexpected SoC ID: 0x%08x" $id] }
     puts "Attached to $axis; CPU state: [status]"
 }
-proc ::hision::debug::transaction {type address {value 0}} {
+# A single AXI4 INCR burst. DATA is kept in Vivado's textual order here;
+# load_bin determines the write/read word orders independently before batching.
+proc ::hision::debug::burst_transaction {type address length {data {}}} {
     variable axis
     if {$axis eq {}} { error "Call hision::debug::attach first" }
-    if {$address < 0 || $address > 0xfffffffc || ($address & 3)} { error "Unaligned or out-of-range 32-bit AXI address" }
-    set name hision_debug_word
+    if {$type ni {READ WRITE}} { error "Expected READ or WRITE transaction" }
+    if {![string is integer -strict $length] || $length < 1 || $length > 256} {
+        error "AXI burst length must be 1..256 words"
+    }
+    if {![string is wideinteger -strict $address] || $address < 0 || $address > 0xfffffffc || ($address & 3)} {
+        error "Unaligned or out-of-range 32-bit AXI address"
+    }
+    set end [expr {$address+4*$length-1}]
+    if {$end > 0xffffffff || ($address >> 12) != ($end >> 12)} {
+        error "AXI burst exceeds address space or crosses a 4 KiB boundary"
+    }
+    set options [list -type $type -address [format %08x $address] -len $length -burst INCR -cache 0]
+    if {$type eq "WRITE"} {
+        regsub -all {[_[:space:]]} $data {} packed
+        if {![regexp {^[0-9a-fA-F]+$} $packed] || [string length $packed] != 8*$length} {
+            error "Write data must contain exactly $length 32-bit words"
+        }
+        lappend options -data $data
+    }
+    set name hision_debug_transfer
     set old [get_hw_axi_txns -quiet $name]
     if {[llength $old]} { delete_hw_axi_txn $old }
-    set options [list -type $type -address [format %08x $address] -len 1 -cache 0]
-    if {$type eq "WRITE"} { lappend options -data [format %08x [expr {$value & 0xffffffff}]] }
     set txn [create_hw_axi_txn $name $axis {*}$options]
     set code [catch {
         run_hw_axi $txn
         set result {}
         if {$type eq "READ"} {
-            set data [string map {_ {} { } {}} [get_property DATA $txn]]
-            if {![regexp {^[0-9a-fA-F]{1,8}$} $data]} { error "Unexpected read data: $data" }
-            set result [expr 0x$data]
+            regsub -all {[_[:space:]]} [get_property DATA $txn] {} result
+            if {![regexp {^[0-9a-fA-F]+$} $result]} { error "Unexpected read data: $result" }
+            if {$length == 1 && [string length $result] <= 8} {
+                set result [format %08x [expr 0x$result]]
+            } elseif {[string length $result] != 8*$length} {
+                error "Unexpected read data length for $length-word burst: [string length $result] hex digits"
+            }
+            set result [string tolower $result]
         }
         set result
     } result options]
+    if {$code} {
+        catch {delete_hw_axi_txn $txn}
+        return -options $options $result
+    }
     delete_hw_axi_txn $txn
-    if {$code} { return -options $options $result }
     return $result
+}
+proc ::hision::debug::transaction {type address {value 0}} {
+    if {$type eq "WRITE"} {
+        burst_transaction WRITE $address 1 [format %08x [expr {$value & 0xffffffff}]]
+        return
+    }
+    if {$type ne "READ"} { error "Expected READ or WRITE transaction" }
+    set data [burst_transaction READ $address 1]
+    return [expr 0x$data]
+}
+# UG908 and UG936 describe opposite textual burst word orders. Probe two
+# distinct words, then inspect them using independent single-word reads so a
+# symmetric write/read reversal cannot pass verification with a reversed image.
+# The probe occupies only the current image block and is overwritten below.
+proc ::hision::debug::burst_orders {address} {
+    set probe {01234567 89abcdef}
+    burst_transaction WRITE $address 2 [join $probe _]
+    set actual [list [format %08x [read32 $address]] [format %08x [read32 [expr {$address+4}]]]]
+    if {$actual eq $probe} {
+        set write_reverse 0
+    } elseif {$actual eq [lreverse $probe]} {
+        set write_reverse 1
+    } else {
+        error "Burst word-order probe failed at [format 0x%08x $address]: $actual"
+    }
+    set data [burst_transaction READ $address 2]
+    if {$data eq [join $actual {}]} {
+        set read_reverse 0
+    } elseif {$data eq [join [lreverse $actual] {}]} {
+        set read_reverse 1
+    } else {
+        error "Burst read-order probe failed at [format 0x%08x $address]: $data"
+    }
+    return [list $write_reverse $read_reverse]
 }
 proc ::hision::debug::read32 {address} { transaction READ $address }
 proc ::hision::debug::write32 {address value} { transaction WRITE $address $value }
@@ -61,28 +121,61 @@ proc ::hision::debug::wait_ddr {{timeout_ms 30000}} {
         after 10
     }
 }
-proc ::hision::debug::load_bin {path} {
+proc ::hision::debug::load_bin {path {burst_words 256}} {
     variable map; variable cfg
-    stop
-    wait_ddr
+    if {![string is integer -strict $burst_words] || $burst_words < 1 || $burst_words > 256} {
+        error "burst_words must be 1..256 (32-bit words)"
+    }
     set stream [open $path rb]
     set image [read $stream]
     close $stream
     set bytes [string length $image]
-    if {$bytes == 0 || (($bytes+3)&~3) > [dict get $cfg ddr_bytes]} { error "Empty image or image exceeds DDR aperture" }
-    append image [string repeat \x00 [expr {(-$bytes)&3}]]
+    set padded [expr {($bytes+3)&~3}]
+    if {$bytes == 0 || $padded > [dict get $cfg ddr_bytes]} { error "Empty image or image exceeds DDR aperture" }
     set base [dict get $map ddr_base]
-    # Explicit little-endian words, one transfer each; no burst word-order
-    # assumptions. V1 favors straightforward download/readback over speed.
-    for {set off 0} {$off < [string length $image]} {incr off 4} {
-        binary scan [string range $image $off [expr {$off+3}]] c4 octets
-        lassign $octets a b c d
-        set value [expr {($a&255)|(($b&255)<<8)|(($c&255)<<16)|(($d&255)<<24)}]
-        write32 [expr {$base+$off}] $value
-        set actual [read32 [expr {$base+$off}]]
-        if {$actual != $value} { error [format "Readback mismatch at 0x%x" [expr {$base+$off}]] }
+    if {$base < 0 || ($base & 3) || $base+$padded > 0x100000000} { error "Image exceeds aligned 32-bit AXI address space" }
+    append image [string repeat \x00 [expr {$padded-$bytes}]]
+    stop
+    wait_ddr
+    set write_reverse 0
+    set read_reverse 0
+    set order_checked 0
+    set started [clock milliseconds]
+    set reported $started
+    for {set off 0} {$off < $padded} {incr off [expr {4*$count}]} {
+        set address [expr {$base+$off}]
+        # AXI4 permits at most 256 beats and forbids crossing 4 KiB boundaries.
+        set count [expr {min($burst_words, ($padded-$off)/4, (4096-($address&4095))/4)}]
+        if {$count > 1 && !$order_checked} {
+            lassign [burst_orders $address] write_reverse read_reverse
+            set order_checked 1
+        }
+        # Construct little-endian 32-bit values independently of host endianness.
+        binary scan [string range $image $off [expr {$off+4*$count-1}]] c* octets
+        set expected {}
+        foreach {a b c d} $octets {
+            lappend expected [format %08x [expr {($a&255)|(($b&255)<<8)|(($c&255)<<16)|(($d&255)<<24)}]]
+        }
+        set words $expected
+        if {$write_reverse} { set words [lreverse $words] }
+        burst_transaction WRITE $address $count [join $words _]
+        set actual [regexp -all -inline {[0-9a-f]{8}} [burst_transaction READ $address $count]]
+        if {$read_reverse} { set actual [lreverse $actual] }
+        set index 0
+        foreach wanted $expected got $actual {
+            if {$got ne $wanted} {
+                error [format "Readback mismatch at 0x%08x: expected 0x%s, got 0x%s" [expr {$address+4*$index}] $wanted $got]
+            }
+            incr index
+        }
+        set now [clock milliseconds]
+        if {$now-$reported >= 1000} {
+            puts "Download/readback: [expr {min($off+4*$count,$bytes)}]/$bytes bytes"
+            set reported $now
+        }
     }
-    puts "Loaded and read back $bytes bytes at [format 0x%x $base]; CPU remains in reset"
+    puts [format "Loaded and read back %d bytes at 0x%x in %.2f s (burst up to %d words); CPU remains in reset" \
+        $bytes $base [expr {([clock milliseconds]-$started)/1000.0}] $burst_words]
 }
 # Destructive sparse DDR test. Run before load_bin, with the CPU in reset.
 # Write all addresses before reading any back to detect address aliasing.

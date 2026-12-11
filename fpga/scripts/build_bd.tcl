@@ -98,5 +98,12 @@ proc ::hision::build_bd {cfg map} {
     if {[get_property CONFIG.C_S_AXI_ACLK_FREQ_HZ $uart] != [dict get $cfg axi_clock_hz]} {
         error "UART clock propagation disagrees with target axi_clock_hz"
     }
+    # Clock propagation can remove unsupported baud rates from the IP
+    # choices and silently replace the requested rate (for example,
+    # 115200 at 25 MHz falls back to 110 in Vivado 2023.2).
+    set actual_baud [get_property CONFIG.C_BAUDRATE $uart]
+    if {$actual_baud eq {} || $actual_baud != [dict get $cfg uart_baud]} {
+        error "UART baud rate ($actual_baud) disagrees with target uart_baud ([dict get $cfg uart_baud]) after clock propagation; choose a rate supported at $actual_hz Hz"
+    }
     save_bd_design
 }

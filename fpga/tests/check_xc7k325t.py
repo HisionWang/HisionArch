@@ -180,7 +180,7 @@ def check(target):
         require(cfg.get(key) == value, f"Target {key} must be {value}")
     for key, value in {"ddr_bytes": 0x80000000, "axi_clock_hz": 25000000,
                        "input_clock_hz": 200000000, "mig_ui_clock_hz": 200000000, "led_width": 32,
-                       "ddr_data_width": 64, "led_active_low": 0, "uart_baud": 115200}.items():
+                       "ddr_data_width": 64, "led_active_low": 0, "uart_baud": 9600}.items():
         require(int(cfg[key], 0) == value, f"Target {key} must be {value}")
     for key in ("memory_provider_tcl", "mig_prj"):
         require(resolve(target, cfg[key]).is_file(), f"Missing {key}: {cfg[key]}")
