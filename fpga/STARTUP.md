@@ -28,7 +28,7 @@ Generate Bitstream**，具体检查项见第 6 节。也可以用 GUI 的 **Open
 
 | 命令 | 只负责的工作 | 需要提前准备 |
 | --- | --- | --- |
-| `make deps` | 准备并核对固定版本的 CPU 子模块 | Git、可用的依赖来源 |
+| `make deps` | 准备固定版本的 CPU 子模块并应用已审查的补丁 | Git、可用的依赖来源 |
 | `make soc-config` | 从 `hardware/soc/config/base.json` 生成地址定义 | Python 3 |
 | `make soc-rtl` | 生成或按源码指纹复用 `build/rtl/soc/` 的 CPU RTL | 已准备的 CPU 子模块、SoC 配置、JDK/sbt |
 | `make fpga-check` | 核对板卡参数、XDC、DDR 引脚和 MIG 配置 | Python 3、Tclsh |
@@ -86,7 +86,8 @@ Vivado 可通过加载 `settings64.sh` 加入 PATH，也可以单独指定可执
 make fpga-project VIVADO=/实际安装路径/Vivado/2023.2/bin/vivado
 ```
 
-`make deps` 遇到子模块版本不一致或本地修改时，应先保留工作，再按
+`make deps` 会应用固定的 CPU 写使能补丁；子模块只包含这份补丁的修改是正常状态。
+遇到子模块版本不一致或其他本地修改时，应先保留工作，再按
 [依赖说明](../docs/howto/dependencies.md) 处理。
 
 ### 4.2 在哪台机器运行
@@ -436,6 +437,33 @@ make fpga-project
 不要把 `make clean` 当作“关闭 Vivado”或普通的重新运行步骤；它会删除根 `build/`，
 其中包括生成的 Vivado 工程、RTL 和报告。
 
+### 11.1 修复 CPU 写使能后更新已有工程
+
+旧 CPU RTL 的 uncached store 将逐 bit 掩码截断成 AXI 字节使能。以 LED 图案的
+32 位写入为例，地址 `0x40010000` 和数据 `0x183c7e66` 正确，但 WSTRB 错为
+`0xff`，MMIO 适配器返回 SLVERR，导致 `bus_error=1`。正确的 WSTRB 为 `0x0f`。
+JTAG 下载不经过这段 CPU 逻辑，因此 BIN 下载、读回成功不能排除此错误。
+修复及回归测试见 [CPU 补丁说明](../hardware/cpu/patches/README.md)。
+
+在 **Linux 终端**中逐条运行：
+
+```bash
+cd /nfs/home/wanghao/myWork/HisionArch
+make deps
+make soc-rtl
+```
+
+本次仅修改已有模块内部逻辑，Verilog 文件集合与端口保持不变，可继续使用已有
+`hision_soc.xpr`。在 Vivado GUI 的 **Design Runs** 中右键 `synth_1`，选择
+**Reset Run**，然后依次运行 **Run Synthesis → Run Implementation → Generate
+Bitstream**。也可关闭 GUI 后，逐条执行第 12 节的三个独立命令。
+若还改动了板级配置或 BD，仍需按本节前面的说明重新创建工程。
+
+在 Hardware Manager 配置新的 `.bit`，然后按第 8–9 节重新 attach、等待 DDR、
+下载现有 `soc_demo.bin` 并 RUN。本次无需重编软件，但必须更换 bitstream。
+预期 CPU 退出复位，`bus_error=0`，LED 显示心形并闪烁，串口输出欢迎文本。
+单独 STOP 不清除旧的错误锁存；重新配置 FPGA 或按 KEY1 后才会清除。
+
 ## 12. 用独立命令逐步完成综合、实现和 bitstream
 
 已按第 1 节创建工程后，关闭该工程的 GUI，在 **Linux 终端**中依次执行：
@@ -480,6 +508,7 @@ build/fpga/xc7k325t-v2.1/hision_soc.bit
 | DDR 校准超时 | 按键是否释放，时钟/复位和 MIG 配置是否正确；再查物理 DDR 连接，不能直接跳过检查 RUN |
 | `status` 或 AXI 访问一直无响应 | 如果 UI 复位未释放或曾失校准，JTAG 通路本身可能被复位；按 KEY1 后重新连接。脚本的轮询超时不能中断底层阻塞的硬件事务 |
 | DDR 读回不符 | 先停核并检查 DDR 校准、时序和引脚，再定位失败地址；暂不启动 CPU |
+| DDR 下载/读回成功，但 RUN 后 `bus_error=1`，LED 与串口都无输出 | 旧 CPU 的写使能错误会导致首次 GPIO 写入被拒绝；按第 11.1 节应用补丁、生成 RTL 并重建 bitstream。若已更新，继续定位 AXI 错误响应；`bus_busy=1` 的单次采样不能单独证明死锁 |
 | 下载成功但串口没有欢迎文本 | 是否执行 RUN、RUN 前是否打开正确串口、参数是否为 115200/8N1/无流控；再查看 CPU 状态和 LED |
 | 串口乱码 | UART 配置是否与终端一致，是否仍使用旧 bitstream；系统时钟应为 25 MHz |
 | 串口有重复字符 | 先关闭终端本地回显，再确认板端回显 |

@@ -3,6 +3,7 @@
 miniXiangShan 是作者独立维护的 CPU 项目，通过 Git submodule 接入：
 [XiangShanLab/miniXiangShan](https://github.com/XiangShanLab/miniXiangShan)。
 固定版本由父仓库的 gitlink 保存，`.gitmodules` 保存仓库地址。
+平台所需的 CPU 修复保存在 [patches/](patches/README.md)，由 `make deps` 应用。
 
 ```bash
 make deps

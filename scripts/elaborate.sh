@@ -29,7 +29,7 @@ key=$(fingerprint --value "$mode,$SBT,$cpu_revision" \
   "$HISION_ROOT/hardware/common" "$HISION_ROOT/hardware/platform" "$HISION_ROOT/build.sbt" \
   "$properties" "$HISION_ROOT/scripts/elaborate.sh" \
   "$HISION_ROOT/scripts/common.sh" "$HISION_ROOT/scripts/deps.sh" \
-  "$HISION_ROOT/scripts/soc-config.py")
+  "$HISION_ROOT/scripts/soc-config.py" "$HISION_ROOT/hardware/cpu/patches")
 if [[ -f "$output/$top.v" && -f "$output/.source-hash" &&
       $(<"$output/.source-hash") == "$key" ]]; then
   echo "Reusing $mode RTL: $output"
@@ -42,6 +42,7 @@ cd "$HISION_ROOT"
 rm -rf -- "$output"
 XDG_RUNTIME_DIR="$runtime_dir" "$SBT" --server -batch "runMain hisionarch.platform.Generate $mode"
 printf '%s\n' "CPU_REPOSITORY=https://github.com/XiangShanLab/miniXiangShan.git" \
-  "CPU_REVISION=$cpu_revision" "MODE=$mode" "SOURCE_FINGERPRINT=$key" \
+  "CPU_REVISION=$cpu_revision" "CPU_PATCH=0001-fix-uncached-store-strobe.patch" \
+  "MODE=$mode" "SOURCE_FINGERPRINT=$key" \
   > "$output/build-context.txt"
 printf '%s\n' "$key" > "$output/.source-hash"
