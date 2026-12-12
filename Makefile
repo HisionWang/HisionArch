@@ -47,7 +47,7 @@ clean-compare:
 
 help:
 	@echo "HisionArch: accelerator and memory-system research"
-	@echo "make deps          Prepare the pinned CPU submodule and its reviewed patch"
+	@echo "make deps          Prepare and verify the clean pinned CPU submodule"
 	@echo "make rtl           Generate RTL (MODE=emu, compare, fpga, or soc)"
 	@echo "make emu           Build the CPU baseline simulator: build/emu"
 	@echo "  WITH_DIFFTEST=0/1 WITH_WAVE=0/1 JOBS=N"

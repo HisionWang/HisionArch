@@ -12,20 +12,11 @@ fi
 actual=$(git -C "$CPU_ROOT" rev-parse HEAD)
 [[ $actual == "$expected" ]] ||
   die "CPU checkout is $actual; the parent pins $expected. See docs/howto/dependencies.md."
-patch_file="$HISION_ROOT/hardware/cpu/patches/0001-fix-uncached-store-strobe.patch"
-[[ -f $patch_file ]] || die "Missing CPU compatibility patch: $patch_file"
-# Accept exactly the reviewed patch, never arbitrary local CPU edits. Comparing
-# the complete HEAD diff also catches edits outside the patch's hunks/files.
+# CPU fixes are included in the pinned upstream revision. Preserve local work
+# and reject any checkout that differs from that revision.
 [[ -z $(git -C "$CPU_ROOT" ls-files --others --exclude-standard) ]] ||
   die "CPU checkout has untracked files; preserve them before preparing the pinned sources."
-expected_diff=$(<"$patch_file")
-actual_diff=$(git -C "$CPU_ROOT" diff --no-ext-diff --no-textconv --no-renames --no-color --full-index --src-prefix=a/ --dst-prefix=b/ --unified=3 HEAD --)
-if [[ $actual_diff != "$expected_diff" ]]; then
-  [[ -z $actual_diff ]] ||
-    die "CPU checkout differs from the pinned revision plus the reviewed store-strobe patch; existing files were preserved."
-  [[ ${1:-} != --check ]] || die "CPU store-strobe patch is not applied. Run make deps first."
-  git -C "$CPU_ROOT" apply --check "$patch_file"
-  git -C "$CPU_ROOT" apply "$patch_file"
-fi
+git -C "$CPU_ROOT" diff --quiet --no-ext-diff --no-textconv -- &&
+  git -C "$CPU_ROOT" diff --cached --quiet --no-ext-diff --no-textconv HEAD -- ||
+  die "CPU checkout has local changes; preserve them before preparing the pinned sources."
 echo "CPU project: miniXiangShan $actual"
-echo "CPU patch: 0001-fix-uncached-store-strobe.patch"
