@@ -54,6 +54,7 @@ proc ::hision::build_bd {cfg map} {
         matrix/ARESETN matrix/S00_ARESETN matrix/S01_ARESETN matrix/M00_ARESETN matrix/M01_ARESETN matrix/M02_ARESETN matrix/M03_ARESETN
     net [get_bd_pins [dict get $memory calibrated]] cpu/calibrated sysctrl/calibrated
     net [get_bd_pins sysctrl/run_requested] cpu/run_requested
+    net [get_bd_pins sysctrl/timer_interrupt] cpu/timer_interrupt
     foreach signal {cpu_in_reset bus_busy bus_error} { net [get_bd_pins cpu/$signal] sysctrl/$signal }
     set led_port [create_bd_port -dir O -from [expr {[dict get $cfg led_width]-1}] -to 0 led]
     connect_bd_net $led_port [get_bd_pins leds/gpio_io_o]

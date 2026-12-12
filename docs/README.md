@@ -12,6 +12,7 @@
 | 加速器控制/数据接口的设计起点 | [接口草案](interfaces/accelerator.md) |
 | CPU 与 DMA 共享数据 | [缓存与 DMA 草案](interfaces/cache-dma.md) |
 | 构建、编译应用和运行仿真 | [操作指南](howto/build-and-simulate.md) |
+| RT-Thread FPGA SoC 移植、构建和验证 | [RT-Thread 指南](howto/rtthread-fpga.md) |
 | 开始实现自己的加速器 | [增加加速器](howto/add-accelerator.md) |
 | CPU 子项目初始化和版本更新 | [子项目与依赖管理](howto/dependencies.md) |
 | 仓库布局与 CPU 子项目接入方式的理由 | [设计决策](decisions/0001-accelerator-platform.md) |

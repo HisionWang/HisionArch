@@ -7,8 +7,8 @@
 - 平台：独立生成入口支持 `emu`、`compare`、`fpga`、`soc`。新 `soc` 模式从 DDR
   起始地址复位，采用 FPGA RAM 黑盒，不引入仿真差分接口。
 - 仿真：CPU 差分驱动和 NEMU 固定版本构建逻辑。
-- 软件：hello/CoreMark 与仿真裸机运行环境；真实 SoC 独立启动、UART/LED 驱动和
-  `soc_demo` 程序（串口回显、LED 心跳）。
+- 软件：hello/CoreMark 与仿真裸机运行环境；真实 SoC 独立启动、UART/LED 驱动、
+  `soc_demo` 程序（串口回显、LED 心跳）及 RT-Thread 4.1.1 RV64 M 态 BSP。
 - 实验：CPU 对比在 `experiments/cpu-baseline/`；memory-offload 仍为实验草案。
 
 ## CPU SoC：已有实现和 XC7K325T 板级配置，待实现/上板验证
@@ -51,7 +51,8 @@ LED/KEY 顺序以 `hardware/board.txt` 为准；DDR 引脚以板卡原理图为�
 
 使用 Vivado 2023.2 完成 CPU SoC 综合、时序收敛与 JTAG/DDR/UART/LED 上板。
 之后接入加速器、DMA、共享数据协议和性能观测。
-持久存储启动、操作系统、PCB 与外壳尚未实现。
+持久存储启动、其他操作系统、PCB 与外壳尚未实现。RT-Thread 的 RTL 仿真已经验证；
+FPGA 综合实现、bitstream 和上板启动仍待验证。
 
 CPU 仿真差分的检查范围见
 [CPU 仓库 difftest 说明](../hardware/cpu/miniXiangShan/difftest/README.md)。

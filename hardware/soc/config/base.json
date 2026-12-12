@@ -18,5 +18,7 @@
   "uart_tx_offset": "0x08",
   "uart_status_offset": "0x10",
   "uart_control_offset": "0x18",
-  "sys_board_io_offset": "0x28"
+  "sys_board_io_offset": "0x28",
+  "sys_mtime_offset": "0x30",
+  "sys_mtimecmp_offset": "0x38"
 }

@@ -1,0 +1,7 @@
+RT-Thread v4.1.1
+Repository: https://github.com/RT-Thread/rt-thread
+Commit: aab2428d4177a02cd3b0fd020e47a88de379a6ab
+License: Apache-2.0 (see LICENSE)
+Subset: include/ plus src/{clock,idle,ipc,irq,kservice,object,scheduler,thread,timer}.c
+All vendored files are unmodified upstream files. No network is needed to build.
+SHA256SUMS records the vendored upstream files relative to this directory.

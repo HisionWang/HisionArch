@@ -30,6 +30,13 @@
 | `0x18` | SCRATCH | R/W | 64 位调试暂存，复位 0；JTAG 脚本仅访问低 32 位 |
 | `0x20` | CLOCK_HZ | R | 实际 AXI/CPU 系统时钟 Hz，XC7K325T 为 25 MHz；不等于 MIG UI 时钟 |
 | `0x28` | BOARD_IO | R | bits7:0 LED 数量；bit8 LED 为低电平点亮 |
+| `0x30` | MTIME | R | 64 位无符号计数器，每个 AXI/CPU 时钟周期加 1，系统复位为 0 |
+| `0x38` | MTIMECMP | R/W | 64 位比较值，系统复位为 `0xffffffffffffffff`；支持按字节写入 |
+
+当 `MTIME >= MTIMECMP` 时，SYSCTRL 持续拉高 CPU 的机器定时器中断 MTIP；将比较值
+写到未来可撤销中断。RT-Thread 对这两个寄存器使用对齐的 64 位访问。它们不在标准
+CLINT 地址，不提供 MSIP/PLIC。CPU 单独复位不会重置计数器或比较值，BSP 在开中断前
+重新初始化比较值。读值在 AR 握手时锁存，等待 RREADY 时保持不变。
 
 向只读或未定义地址写入返回 SLVERR。错误标志在 CPU 收到非 OKAY 响应后置位，只有
 系统复位清除。RUN=0 先结束已经选中的 CPU 外部事务，再复位 CPU；没有自动缓存写回。
@@ -68,5 +75,5 @@ IP 错误状态，调试时避免额外读取 RX/STATUS。首版驱动轮询，C
 真实 UART 应用使用。CPU 设备分类见
 [PerfAddressMap.scala](../../hardware/cpu/miniXiangShan/src/main/scala/config/PerfAddressMap.scala)。
 
-加速器控制区、共享缓冲、ROM、定时器尚未分配正式地址；新增时明确宽度、缓存属性、
+加速器控制区、共享缓冲、ROM 尚未分配正式地址；新增时明确宽度、缓存属性、
 权限和副作用，并更新唯一地址配置与对应访问适配。

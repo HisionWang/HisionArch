@@ -121,7 +121,12 @@ proc image_bytes {length} {
 }
 proc load_image {image {burst_words 256}} {
     # Vivado 2023.2 embeds Tcl 8.5, which has no file tempfile subcommand.
-    set path [file join /tmp "hision-jtag-load-test-[pid]-[clock clicks].bin"]
+    if {[info exists ::env(TMPDIR)] && $::env(TMPDIR) ne {}} {
+        set temp_root $::env(TMPDIR)
+    } else {
+        set temp_root /tmp
+    }
+    set path [file join $temp_root "hision-jtag-load-test-[pid]-[clock clicks].bin"]
     set stream [open $path {WRONLY CREAT EXCL}]
     fconfigure $stream -translation binary
     puts -nonewline $stream $image

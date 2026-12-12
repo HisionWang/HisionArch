@@ -12,6 +12,7 @@ module hision_sysctrl #(parameter integer AXI_CLOCK_HZ=0,
   input wire bus_busy,
   input wire bus_error,
   output reg run_requested,
+  output wire timer_interrupt,
   (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI AWADDR" *)
   (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME S_AXI, PROTOCOL AXI4LITE, ADDR_WIDTH 64, DATA_WIDTH 64, READ_WRITE_MODE READ_WRITE, NUM_READ_OUTSTANDING 1, NUM_WRITE_OUTSTANDING 1" *)
   input wire [63:0] s_axi_awaddr,
@@ -58,7 +59,8 @@ module hision_sysctrl #(parameter integer AXI_CLOCK_HZ=0,
   reg [7:0] w_strb;
   reg b_valid, r_valid;
   reg [1:0] b_resp, r_resp;
-  reg [63:0] r_data, scratch;
+  reg [63:0] r_data, scratch, mtime, mtimecmp;
+  assign timer_interrupt = (mtime >= mtimecmp);
   assign s_axi_awready = !aw_pending && !b_valid;
   assign s_axi_wready = !w_pending && !b_valid;
   assign s_axi_bvalid = b_valid;
@@ -75,7 +77,9 @@ module hision_sysctrl #(parameter integer AXI_CLOCK_HZ=0,
       b_valid <= 0; r_valid <= 0;
       b_resp <= 0; r_resp <= 0; r_data <= 0;
       run_requested <= 0; scratch <= 0;
+      mtime <= 0; mtimecmp <= 64'hffff_ffff_ffff_ffff;
     end else begin
+      mtime <= mtime + 1'b1;
       if (s_axi_awvalid && s_axi_awready) begin
         aw_addr <= s_axi_awaddr[15:0]; aw_pending <= 1;
       end
@@ -90,6 +94,9 @@ module hision_sysctrl #(parameter integer AXI_CLOCK_HZ=0,
           `HISION_SYS_SCRATCH_OFFSET:
             for (lane=0; lane<8; lane=lane+1)
               if (w_strb[lane]) scratch[8*lane +: 8] <= w_data[8*lane +: 8];
+          `HISION_SYS_MTIMECMP_OFFSET:
+            for (lane=0; lane<8; lane=lane+1)
+              if (w_strb[lane]) mtimecmp[8*lane +: 8] <= w_data[8*lane +: 8];
           default: b_resp <= 2'b10;
         endcase
       end
@@ -104,6 +111,8 @@ module hision_sysctrl #(parameter integer AXI_CLOCK_HZ=0,
           `HISION_SYS_SCRATCH_OFFSET: r_data <= scratch;
           `HISION_SYS_CLOCK_HZ_OFFSET: r_data <= {32'b0,AXI_CLOCK_HZ[31:0]};
           `HISION_SYS_BOARD_IO_OFFSET: r_data <= {55'b0,LED_ACTIVE_LOW[0],LED_WIDTH[7:0]};
+          `HISION_SYS_MTIME_OFFSET: r_data <= mtime;
+          `HISION_SYS_MTIMECMP_OFFSET: r_data <= mtimecmp;
           default: r_resp <= 2'b10;
         endcase
       end

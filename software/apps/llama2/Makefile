@@ -6,9 +6,9 @@ HISION_ROOT := $(abspath ../../..)
 APP_BUILD := $(CURDIR)/build
 MAP_DIR := $(HISION_ROOT)/build/soc
 DRIVERS := $(HISION_ROOT)/software/drivers/soc
-STUDY_DIR ?= $(HISION_ROOT)/study/llama2-learning
-MODEL ?= $(STUDY_DIR)/models/stories15M.bin
-TOKENIZER ?= $(STUDY_DIR)/llama2.c/tokenizer.bin
+ASSET_DIR ?= $(CURDIR)/assets
+MODEL ?= $(ASSET_DIR)/stories15M.bin
+TOKENIZER ?= $(ASSET_DIR)/tokenizer.bin
 PROMPT ?= Once upon a time
 STEPS ?= 32
 HOST_CC ?= cc
@@ -31,11 +31,17 @@ export TMPDIR := $(APP_BUILD)/tmp
 # Shell quoting for user-supplied paths/prompt: do not interpret dollar/backticks.
 quote = '$(subst ','"'"',$(1))'
 
-.PHONY: assets image host-check console-check qemu-check clean FORCE
+.PHONY: fetch-assets verify-assets assets image host-check console-check qemu-check clean FORCE
 $(APP_BUILD):
 	mkdir -p "$@/tmp"
 
 # Explicit asset preparation; image never implicitly builds/repackages assets.
+fetch-assets:
+	python3 tools/fetch_assets.py --model $(call quote,$(MODEL)) --tokenizer $(call quote,$(TOKENIZER))
+
+verify-assets:
+	python3 tools/verify_assets.py --model $(call quote,$(MODEL)) --tokenizer $(call quote,$(TOKENIZER))
+
 $(APP_BUILD)/prepare: tools/prepare.c vendor/run.c | $(APP_BUILD)
 	$(HOST_CC) $(HOST_FLAGS) "$<" -lm -o "$@"
 $(APP_BUILD)/reference: vendor/run.c | $(APP_BUILD)

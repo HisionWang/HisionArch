@@ -99,6 +99,9 @@ cd /nfs/home/wanghao/myWork/HisionArch
 # 地址定义不存在时单独运行：
 make soc-config
 
+# 仓库附带固定版本模型和词表；先验证文件校验值。
+make -C software/apps/llama2 verify-assets
+
 # 只打包模型、完整分词元数据、默认提示词和默认步数。
 make -C software/apps/llama2 assets PROMPT='Once upon a time' STEPS=32
 
@@ -115,7 +118,10 @@ make app APP=llama2 CROSS_COMPILE=riscv64-unknown-elf-
 
 构建需要主机 C 编译器、Python 3 和含 RV64IM/LP64 libgcc 的 RISC-V 裸机 GCC。
 不需要目标 newlib/libm 或操作系统；临时文件使用 `build/tmp/`。
-`study/` 不随 Git 保存，换机器时带上这两个校验过的文件，或指定它们的位置：
+模型权重和 tokenizer 随仓库保存在 `assets/`，新克隆无需联网即可构建。仓库内的
+[`assets.lock.json`](assets.lock.json) 固定来源版本、文件大小和 SHA-256；
+`verify-assets` 会核对二进制内容。`fetch-assets` 是恢复文件的可选入口，下载完成后也会
+校验大小及 SHA-256 再安装。`assets`、`image` 和检查目标本身不联网；也可指定其他校验文件：
 
 ```bash
 make -C software/apps/llama2 assets \
@@ -164,4 +170,8 @@ QEMU 替换了启动和 UART/LED 接口，不能代替 miniXS RTL、DDR/MIG、�
 - 模型 SHA-256：`cd590644d963867a2b6e5a1107f51fad663c41d79c149fbecbbb1f95fa81f49a`。
 - tokenizer SHA-256：`50a52ef822ee9e83de5ce9d0be0a025a773d019437f58b5ff9dcafb063ece361`。
 
-原始资源与来源记录在 `study/llama2-learning/provenance.json`；大型模型与生成产物不加入 Git。
+固定版本模型卡将模型标为 MIT，见
+[上游模型卡](https://huggingface.co/karpathy/tinyllamas/blob/0bd21da7698eaf29a0d7de3992de8a46ef624add/README.md)。
+资源来源、许可和校验值保存在随 Git 提交的 `assets.lock.json`；约 58 MiB 的 stories15M
+模型与 tokenizer 也随应用一同提交，生成的 `build/` 镜像仍不加入 Git。新克隆先运行
+`verify-assets`，再按 `assets` → `image` 重建。

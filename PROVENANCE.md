@@ -39,3 +39,9 @@ difftest 子模块版本。
 补丁原因见 `experiments/cpu-baseline/patches/README.md`。后续实验的
 `run-context.txt` 记录应用/仿真器指纹、CPU 和 NutShell 的版本以及运行配置。
 已有结果中的旧绝对路径保留为历史记录，不代表迁移后的构建验证。
+
+RT-Thread 内核子集来自官方 `https://github.com/RT-Thread/rt-thread` 固定版本；
+commit、内核版本、文件范围和 SHA-256 校验清单位于
+`software/apps/rtthread/vendor/SOURCE.txt` 和 `SHA256SUMS`。上游 Apache-2.0
+许可保留于 `software/apps/rtthread/vendor/LICENSE`。本仓库维护 SoC BSP、自检程序
+和 Verilator RTL 启动检查。

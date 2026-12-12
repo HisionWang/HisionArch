@@ -5,6 +5,10 @@
 仿真 console 与完成协议，也不加入 CPU 对比。以下说明针对 `hello`、`coremark`
 以及基于仿真运行库的新应用。
 
+`rtthread/` 是官方 RT-Thread 内核的 FPGA SoC BSP，支持 RV64 M 态、系统定时器中断、
+线程调度和 UART shell。构建及 RTL 启动验证见
+[RT-Thread 移植指南](../../docs/howto/rtthread-fpga.md)。
+
 每个 `software/apps/<name>/` 都是独立应用目录。进入目录执行 `make` 只构建应用，
 完成后打印手动运行示例：
 

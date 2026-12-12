@@ -3,6 +3,7 @@
 SHELL := /bin/bash
 
 export BUILD_DIR ?= $(CURDIR)/build
+export TMPDIR ?= /tmp
 export DEPS_DIR ?= $(CURDIR)/.deps
 export JOBS ?= 8
 export WITH_DIFFTEST ?= 1
@@ -10,7 +11,7 @@ export WITH_WAVE ?= 1
 APP ?= hello
 MODE ?= emu
 
-.PHONY: deps rtl emu app run cpu-baseline clean clean-all clean-apps clean-compare help
+.PHONY: deps rtl emu app run cpu-baseline rtthread-app rtthread-test clean clean-all clean-apps clean-compare help
 deps:
 	bash scripts/deps.sh
 
@@ -28,6 +29,17 @@ run:
 
 cpu-baseline:
 	$(MAKE) -C experiments/cpu-baseline run APP="$(APP)" BUILD_DIR="$(CURDIR)/experiments/cpu-baseline/build"
+
+rtthread-app: soc-config
+	$(MAKE) -C software/apps/rtthread image CROSS_COMPILE=riscv64-unknown-elf-
+
+rtthread-test:
+	$(MAKE) soc-config
+	$(MAKE) soc-rtl
+	$(MAKE) -C software/apps/rtthread image CROSS_COMPILE=riscv64-unknown-elf-
+	$(MAKE) -C sim/soc build
+	python3 software/apps/rtthread/tests/rtl_boot.py \
+	  --sim build/soc-emu/soc-emu --bin software/apps/rtthread/build/rtthread.bin --shell
 
 clean:
 	bash scripts/clean.sh
@@ -54,6 +66,8 @@ help:
 	@echo "  Tools: SBT, VERILATOR; paths: BUILD_DIR, DEPS_DIR"
 	@echo "make app APP=hello Build an application in software/apps/<name>/build/"
 	@echo "make run APP=hello Run an already built application and simulator"
+	@echo "make rtthread-app Build the RT-Thread FPGA SoC image"
+	@echo "make rtthread-test Build and boot RT-Thread in miniXiangShan RTL simulation"
 	@echo "make cpu-baseline APP=coremark  Run the optional CPU comparison experiment"
 	@echo "make soc-config    Generate the shared hardware/software address definitions"
 	@echo "make soc-rtl       Generate CPU RTL from the prepared dependencies and SoC config"
@@ -93,6 +107,7 @@ fpga-test:
 	tclsh fpga/tests/jtag_ddr_test.tcl
 	tclsh fpga/tests/jtag_load_test.tcl
 	bash fpga/tests/check_ddr_guard.sh
+	bash fpga/tests/check_sysctrl_timer.sh
 
 fpga-project:
 	$(VIVADO) -mode batch -nojournal -nolog -source fpga/scripts/create_project.tcl -tclargs "$(TARGET)"

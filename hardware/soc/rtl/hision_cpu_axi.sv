@@ -7,6 +7,7 @@ module hision_cpu_axi (
   input wire aresetn,
   input wire run_requested,
   input wire calibrated,
+  input wire timer_interrupt,
   output wire cpu_in_reset,
   output wire bus_busy,
   output reg bus_error,
@@ -217,7 +218,7 @@ module hision_cpu_axi (
   core_top core (
     .aclk(aclk),
     .aresetn(core_resetn),
-    .intrpt(8'b0),
+    .intrpt({6'b0,timer_interrupt,1'b0}),
     .break_point(1'b0),
     .infor_flag(1'b0),
     .reg_num(5'b0),

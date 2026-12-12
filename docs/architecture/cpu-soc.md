@@ -25,6 +25,7 @@ flowchart LR
   UB --> UART[AXI UART Lite]
   UART --> TERM[USB串口 / 电脑终端]
   SYS -->|启动与复位请求| GATE
+  SYS -->|64 位机器定时器 / MTIP| CPU
   MIG -->|校准完成| SYS
 ```
 
@@ -33,8 +34,10 @@ CPU 外部地址/数据各 64 位，ID 4 位，缓存行 64 字节；JTAG 主设
 最大映射 2 GiB。DDR 是可缓存区域；设备位于 CPU 已有的不可缓存窗口。
 
 UART 在电脑终端显示文本。它不包含 LCD、HDMI、帧缓冲或显示控制器。
-首版采用轮询，CPU 中断输入接零，UART 中断输出暂不接入；定时器、PLIC、操作系统
-启动和 RISC-V 原子扩展的系统支持留待后续建设。
+UART 采用轮询，UART 中断输出暂不接入。SYSCTRL 的 64 位机器定时器连接 CPU
+`intrpt[1]`（MTIP），支持 RT-Thread 的时钟节拍和抢占调度；其他中断输入接零。
+PLIC 和 RISC-V 原子扩展的系统支持留待后续建设。
+RT-Thread 的移植、验证和启动流程见[移植指南](../howto/rtthread-fpga.md)。
 
 ## 地址与访问约定
 
